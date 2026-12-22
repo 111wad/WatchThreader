@@ -11,8 +11,8 @@ struct RecorderView: View {
         @Bindable var model = model
         VStack(spacing: 14) {
             appButton
-            LiveFigures(sample: model.latest)
-            statusLine
+            LiveFigures()
+            StatusLine()
             recordButton
             HStack {
                 Picker("Sample every", selection: $model.interval) {
@@ -70,30 +70,6 @@ struct RecorderView: View {
         }
     }
 
-    private var statusLine: some View {
-        HStack(spacing: 6) {
-            if model.isRecording {
-                Image(systemName: model.status == .measuring ? "record.circle" : "hourglass")
-                    .foregroundStyle(model.status == .measuring ? Theme.cpu : Theme.secondaryText)
-            }
-            Text(statusText).lineLimit(1)
-            Spacer()
-            if model.isRecording { Text(Format.duration(model.elapsed)).monospacedDigit() }
-        }
-        .font(.callout)
-        .foregroundStyle(Theme.secondaryText)
-    }
-
-    private var statusText: String {
-        switch model.status {
-        case .idle: model.target == nil ? "Pick the app you want to measure" : "Ready"
-        case .waiting: "Waiting for \(model.target?.name ?? "the app") to open"
-        case .measuring:
-            model.latest.map { $0.processCount == 1 ? "Recording 1 process" : "Recording \($0.processCount) processes" }
-                ?? "Recording"
-        }
-    }
-
     @ViewBuilder private var recordButton: some View {
         if model.isRecording {
             Button("Stop") {
@@ -109,18 +85,61 @@ struct RecorderView: View {
     }
 }
 
-private struct LiveFigures: View {
-    let sample: Sample?
+private struct StatusLine: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
+        HStack(spacing: 6) {
+            if model.isRecording {
+                Image(systemName: model.status == .measuring ? "record.circle" : "hourglass")
+                    .foregroundStyle(model.status == .measuring ? Theme.cpu : Theme.secondaryText)
+            }
+            Text(text).lineLimit(1)
+            Spacer()
+            if model.isRecording { Text(Format.duration(model.elapsed)).monospacedDigit() }
+        }
+        .font(.callout)
+        .foregroundStyle(Theme.secondaryText)
+    }
+
+    private var text: String {
+        switch model.status {
+        case .idle: model.target == nil ? "Pick the app you want to measure" : "Ready"
+        case .waiting: "Waiting for \(model.target?.name ?? "the app") to open"
+        case .measuring:
+            model.latest.map { $0.processCount == 1 ? "Recording 1 process" : "Recording \($0.processCount) processes" }
+                ?? "Recording"
+        }
+    }
+}
+
+private struct LiveFigures: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let sample = model.latest
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             GridRow {
-                tile("Power", sample.map { Format.watts($0.watts) }, detail: sample.map(powerDetail))
-                tile("Memory", sample.map { Format.memory(Double($0.memoryBytes)) }, detail: sample.map(memoryDetail))
+                Tile(title: "Power", value: sample.map { Format.watts($0.watts) }, detail: sample.map(powerDetail))
+                Tile(
+                    title: "Memory", value: sample.map { Format.memory(Double($0.memoryBytes)) },
+                    detail: sample.map(memoryDetail))
             }
             GridRow {
-                tile("CPU", sample.map { Format.percent($0.cpuPercent) }, detail: "100% = one core", color: Theme.cpu)
-                tile("GPU", sample.map { Format.percent($0.gpuPercent) }, detail: "100% = whole GPU", color: Theme.gpu)
+                Tile(
+                    title: "CPU", value: sample.map { Format.percent($0.cpuPercent) },
+                    detail: "100% = all \(Machine.current.coreCount) cores", color: Theme.cpu)
+                Tile(
+                    title: "GPU", value: sample.map { Format.percent($0.gpuPercent) },
+                    detail: "100% = whole GPU", color: Theme.gpu)
+            }
+            GridRow {
+                Tile(
+                    title: "Network", value: sample?.receivedBytesPerSecond.map { "↓ " + Format.rate($0) },
+                    detail: sample?.sentBytesPerSecond.map { "↑ " + Format.rate($0) })
+                Tile(
+                    title: "Chip temperature", value: sample.flatMap(temperature),
+                    detail: "CPU / GPU, whole Mac")
             }
         }
     }
@@ -134,13 +153,27 @@ private struct LiveFigures: View {
         Format.percent(Double(sample.memoryBytes) / Double(Machine.current.memoryBytes) * 100) + " of this Mac"
     }
 
-    private func tile(_ title: String, _ value: String?, detail: String?, color: Color? = nil) -> some View {
+    private func temperature(_ sample: Sample) -> String? {
+        if sample.cpuTemperature == nil && sample.gpuTemperature == nil { return nil }
+        return [sample.cpuTemperature, sample.gpuTemperature]
+            .map { $0.map { "\(Int($0.rounded()))" } ?? "–" }.joined(separator: " / ") + " °C"
+    }
+}
+
+/// Compares its texts, so a figure that did not change is not drawn again.
+private struct Tile: View, Equatable {
+    let title: String
+    let value: String?
+    let detail: String?
+    var color: Color?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 if let color { Circle().fill(color).frame(width: 8, height: 8) }
                 Text(title).font(.caption).foregroundStyle(Theme.secondaryText)
             }
-            Text(value ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
+            Text(value ?? "–").font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
             Text(detail ?? " ").font(.caption2).foregroundStyle(Theme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -9,7 +9,9 @@ enum Theme {
     /// Checked together on the background for contrast and for color-blind readers.
     static let cpu = Color(red: 0x1F / 255, green: 0xAF / 255, blue: 0x54 / 255)
     static let gpu = Color(red: 0x9B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
-    static let memory = Color(red: 0xB9 / 255, green: 0xB4 / 255, blue: 0xC7 / 255)
+    /// For what belongs to neither: memory and network.
+    static let neutral = Color(red: 0xB9 / 255, green: 0xB4 / 255, blue: 0xC7 / 255)
+    static let darkNeutral = Color(red: 0x74 / 255, green: 0x6D / 255, blue: 0x86 / 255)
 
     /// Darker than `gpu` so that white text on it stays readable.
     static let stop = Color(red: 0x7C / 255, green: 0x3A / 255, blue: 0xED / 255)

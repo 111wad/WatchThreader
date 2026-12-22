@@ -44,6 +44,10 @@ public struct Machine: Codable, Sendable, Equatable {
 }
 
 public struct Session: Codable, Sendable, Identifiable, Equatable {
+    /// 1 was used by version 0.1, whose summary had fewer metrics and another CPU scale.
+    static let currentFormat = 2
+
+    var format = Session.currentFormat
     public var id: UUID
     public var target: Target
     public var machine: Machine
@@ -52,7 +56,21 @@ public struct Session: Codable, Sendable, Identifiable, Equatable {
     public var endedAt: Date?
     /// Requested seconds between samples.
     public var interval: Double
-    public var summary: Summary
+    public var summary = Summary()
+}
+
+extension Session {
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        format = try values.decodeIfPresent(Int.self, forKey: .format) ?? 1
+        id = try values.decode(UUID.self, forKey: .id)
+        target = try values.decode(Target.self, forKey: .target)
+        machine = try values.decode(Machine.self, forKey: .machine)
+        startedAt = try values.decode(Date.self, forKey: .startedAt)
+        endedAt = try values.decodeIfPresent(Date.self, forKey: .endedAt)
+        interval = try values.decode(Double.self, forKey: .interval)
+        if format == Self.currentFormat { summary = try values.decode(Summary.self, forKey: .summary) }
+    }
 }
 
 /// Keeps each recording in its own folder: `session.json` describes it and `samples.csv` holds the data.
@@ -79,16 +97,16 @@ public struct SessionStore: Sendable {
         guard let data = try? Data(contentsOf: infoFile(of: id)),
               var session = try? decoder.decode(Session.self, from: data)
         else { return nil }
-        if session.endedAt == nil {
+        if session.endedAt == nil || session.format != Session.currentFormat {
             session.summary = Summary()
-            samples(of: id).forEach { session.summary.add($0) }
+            samples(of: session).forEach { session.summary.add($0) }
         }
         return session
     }
 
-    public func samples(of id: UUID) -> [Sample] {
-        guard let text = try? String(contentsOf: samplesFile(of: id), encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap(Sample.init(csvRow:))
+    public func samples(of session: Session) -> [Sample] {
+        guard let text = try? String(contentsOf: samplesFile(of: session.id), encoding: .utf8) else { return [] }
+        return SampleTable.samples(in: text, coreCount: session.machine.coreCount)
     }
 
     public func delete(_ id: UUID) throws { try FileManager.default.removeItem(at: folder(of: id)) }

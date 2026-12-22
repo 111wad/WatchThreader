@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="160" alt="WatchThreader icon: a green and purple radar screen in a camouflage frame"></p>
+
 # WatchThreader
 
 Measure what one macOS app really uses, for as long as you want, and keep the results.
@@ -8,14 +10,35 @@ Pick an app, whether it is open or not, press record, and stop when you are done
 
 | Metric | Source | Notes |
 |---|---|---|
-| Power (W) | CPU: per-process energy counter in the kernel. GPU: energy of the whole GPU, split by each app's share of GPU time | The CPU part is measured. The GPU part is an estimate. Display, memory and Wi-Fi power are not included |
+| Power (W) and energy (Wh) | CPU: the kernel's energy counter for the app. GPU: energy of the whole GPU, split by each app's share of GPU time | Display, memory, Neural Engine and Wi-Fi power are not included |
+| CPU (%) | The kernel's CPU time for the app | 100% is every core of the Mac. Activity Monitor uses 100% for one core, so divide its figure by the number of cores to compare |
+| GPU (%) | Time per app in the graphics driver | 100% is the whole GPU |
 | Memory (MB/GB and % of the Mac) | Physical footprint | Same figure as "Memory" in Activity Monitor |
-| CPU (%) | Per-process CPU time | 100% is one core, as in Activity Monitor |
-| GPU (%) | Per-process GPU time in the graphics driver | 100% is the whole GPU |
+| Network (download and upload) | Bytes per connection, from the system's network statistics | Traffic inside the Mac (localhost) is not included |
+| Chip temperature (°C) | Average of the sensors in the CPU cores and in the GPU | Belongs to the whole Mac, not to one app. The hottest spot can be over 20 °C hotter |
 
 Disk reads and writes, idle wake-ups and the number of processes are saved in the CSV too.
 
-An app is more than one process. WatchThreader adds up everything inside the app bundle and every process macOS holds that app responsible for, such as browser tabs. This also includes programs started from the app: measuring a code editor includes what runs in its terminal.
+An app is more than one process. WatchThreader adds up the app and everything it starts: helpers, browser tabs and command-line tools, including those that end before anyone could list them. So measuring a code editor includes what runs in its terminal.
+
+## How accurate it is
+
+These checks were made on an M4 with macOS 27.3:
+
+| Check | Expected | WatchThreader |
+|---|---|---|
+| An app that keeps one of 10 cores busy | 10% CPU | 9.99% |
+| The same work done by processes that live 50 ms | 10% CPU | 9.93% |
+| Compiling for 5 seconds in a VS Code terminal | 91% of one core | 88% |
+| Memory of a browser with 31 processes | 3411 MB in `top` | 3412 MB |
+| Downloading a file of 10,000,000 bytes | 10.0 MB plus headers | 10.02 MB |
+| GPU power of an app that keeps the GPU busy | 9.36 W in the kernel's own count | 9.41 W |
+
+CPU watts come from Apple's own energy model of the chip, not from a power meter. Under a steady load they were 10% to 20% higher than the change in the power sensor of the whole Mac. Use them to compare apps and versions on the same Mac, rather than as a laboratory figure.
+
+## What it costs
+
+Recording VS Code, with 53 processes, once per second on an M4 took 0.08% of the CPU and 1.4 mW with the window hidden, and 0.16% and 2.8 mW with it visible. For the cleanest measurement, hide the window while recording: nothing is drawn, and the recording goes on.
 
 ## Requirements
 
@@ -33,7 +56,7 @@ xcodebuild -project WatchThreader.xcodeproj -scheme WatchThreader -configuration
 open build/Build/Products/Release/WatchThreader.app
 ```
 
-Run the tests with `cd Core && swift test`.
+Run the tests with `cd Core && swift test`. Two of them open a small test app for a few seconds.
 
 ## Your data
 
@@ -43,9 +66,10 @@ Samples are written every 15 seconds. If WatchThreader is killed, the recording 
 
 ## Limits
 
-- GPU figures and power rely on system interfaces Apple does not document. If a macOS version removes the GPU energy counter, power covers the CPU only. For the same reason the app cannot be sandboxed or sold on the Mac App Store.
-- Processes that belong to another user or to the system cannot be read and are left out.
-- A helper process that starts and ends between two samples is not counted.
+- Several figures rely on system interfaces Apple does not document. If a macOS version removes one, that figure is left out. For the same reason the app cannot be sandboxed or sold on the Mac App Store.
+- The meaning of the temperature sensors was only checked on an M4. Other chips may show no temperature.
+- An app started from a terminal shares its counters with it, so it is read process by process. Helpers that start and end between two samples are then missed.
+- Work that the system does for an app, such as drawing its windows on screen, counts for the system.
 
 ## Layout
 

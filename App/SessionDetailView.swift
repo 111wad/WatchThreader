@@ -43,8 +43,8 @@ struct SessionDetailView: View {
             defaultFilename: "\(session.target.name) \(session.startedAt.formatted(.iso8601.year().month().day()))"
         ) { _ in }
         .task {
-            let (store, id) = (store, session.id)
-            data = await Task.detached { ChartData(samples: store.samples(of: id)) }.value
+            let (store, session) = (store, session)
+            data = await Task.detached { ChartData(samples: store.samples(of: session)) }.value
         }
     }
 
@@ -54,7 +54,10 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text([session.target.name, session.target.version].compactMap(\.self).joined(separator: " "))
                     .font(.title2.weight(.semibold))
-                Text("\(Format.date(session.startedAt)) · \(session.machine.chip) · macOS \(session.machine.systemVersion)")
+                Text([
+                    Format.date(session.startedAt), "measured for \(Format.duration(session.summary.measuredTime))",
+                    session.machine.chip, "macOS \(session.machine.systemVersion)",
+                ].joined(separator: " · "))
                     .font(.callout).foregroundStyle(Theme.secondaryText)
                 if session.endedAt == nil {
                     Label("WatchThreader closed before this recording was stopped", systemImage: "exclamationmark.triangle")
@@ -66,65 +69,95 @@ struct SessionDetailView: View {
 
     private var summary: some View {
         let figures = session.summary
-        return Grid(alignment: .leading, horizontalSpacing: 28, verticalSpacing: 6) {
+        return Grid(alignment: .leading, horizontalSpacing: 36, verticalSpacing: 7) {
             GridRow {
                 Text("")
-                ForEach(["Power", "CPU", "GPU", "Memory"], id: \.self) { Text($0) }
-                Text("Energy used")
-                Text("Measured for")
+                Text("Average")
+                Text("Peak")
+                Text("Total")
             }
             .font(.caption).foregroundStyle(Theme.secondaryText)
-            GridRow {
-                Text("Average").font(.caption).foregroundStyle(Theme.secondaryText)
-                Text(Format.watts(figures.watts.average))
-                Text(Format.percent(figures.cpuPercent.average))
-                Text(Format.percent(figures.gpuPercent.average))
-                Text(Format.memory(figures.memoryBytes.average))
-                Text(Format.energy(wattHours: figures.energyWattHours))
-                Text(Format.duration(figures.measuredTime))
+            row("Power", figures.watts, Format.watts, total: Format.energy(wattHours: figures.energyWattHours))
+            row("CPU", figures.cpuPercent, Format.percent)
+            row("GPU", figures.gpuPercent, Format.percent)
+            row("Memory", figures.memoryBytes, Format.memory)
+            row(
+                "Download", figures.receivedBytesPerSecond, Format.rate,
+                total: Format.data(figures.receivedBytesPerSecond.total))
+            row("Upload", figures.sentBytesPerSecond, Format.rate, total: Format.data(figures.sentBytesPerSecond.total))
+            row("CPU temperature*", figures.cpuTemperature, Format.temperature)
+            row("GPU temperature*", figures.gpuTemperature, Format.temperature)
+            if figures.cpuTemperature.hasData || figures.gpuTemperature.hasData {
+                Text("* Of the whole Mac, so other apps affect it too").font(.caption)
+                    .foregroundStyle(Theme.secondaryText)
             }
-            .font(.title3.weight(.semibold))
-            GridRow {
-                Text("Peak").font(.caption).foregroundStyle(Theme.secondaryText)
-                Text(Format.watts(figures.watts.peak))
-                Text(Format.percent(figures.cpuPercent.peak))
-                Text(Format.percent(figures.gpuPercent.peak))
-                Text(Format.memory(figures.memoryBytes.peak))
-            }
-            .font(.title3)
         }
         .monospacedDigit()
-        .lineLimit(1)
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel, in: .rect(cornerRadius: 10))
     }
 
+    @ViewBuilder private func row(
+        _ name: String, _ metric: Summary.Metric, _ format: (Double) -> String, total: String? = nil
+    ) -> some View {
+        if metric.hasData {
+            GridRow {
+                Text(name).foregroundStyle(Theme.secondaryText)
+                Text(format(metric.average)).fontWeight(.semibold)
+                Text(format(metric.peak))
+                Text(total ?? "")
+            }
+        }
+    }
+
     @ViewBuilder private func charts(_ data: ChartData) -> some View {
         let hovered = hoveredTime.flatMap(data.point)
+        let figures = session.summary
         let memory = Double(session.machine.memoryBytes)
-        let usesGigabytes = session.summary.memoryBytes.peak >= 1_073_741_824
+        let usesGigabytes = figures.memoryBytes.peak >= 1_073_741_824
+        let usesMegabytes = max(figures.receivedBytesPerSecond.peak, figures.sentBytesPerSecond.peak) >= 1_000_000
 
         MetricChart(
-            title: "Power", data: data, hovered: hovered, hoveredTime: $hoveredTime,
+            title: "Power", style: .stacked, data: data, hovered: hovered, hoveredTime: $hoveredTime,
             series: [
                 .init(name: "CPU", color: Theme.cpu, value: \.cpuWatts),
                 .init(name: "GPU", color: Theme.gpu, value: \.gpuWatts),
             ],
             axisUnit: " W", format: Format.watts)
         MetricChart(
-            title: "CPU", data: data, hovered: hovered, hoveredTime: $hoveredTime,
+            title: "CPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
             series: [.init(name: "CPU", color: Theme.cpu, value: \.cpuPercent)],
             axisUnit: "%", format: Format.percent)
         MetricChart(
-            title: "GPU", data: data, hovered: hovered, hoveredTime: $hoveredTime,
+            title: "GPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
             series: [.init(name: "GPU", color: Theme.gpu, value: \.gpuPercent)],
             axisUnit: "%", format: Format.percent)
         MetricChart(
-            title: "Memory", data: data, hovered: hovered, hoveredTime: $hoveredTime,
-            series: [.init(name: "Memory", color: Theme.memory, value: \.memoryBytes)],
+            title: "Memory", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+            series: [.init(name: "Memory", color: Theme.neutral, value: \.memoryBytes)],
             axisUnit: usesGigabytes ? " GB" : " MB", axisScale: usesGigabytes ? 1_073_741_824 : 1_048_576,
             format: { Format.memory($0) + " · " + Format.percent($0 / memory * 100) + " of this Mac" })
+        if figures.receivedBytesPerSecond.hasData {
+            MetricChart(
+                title: "Network", style: .stacked, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+                series: [
+                    .init(name: "Download", color: Theme.neutral, value: \.receivedBytesPerSecond),
+                    .init(name: "Upload", color: Theme.darkNeutral, value: \.sentBytesPerSecond),
+                ],
+                axisUnit: usesMegabytes ? " MB/s" : " KB/s", axisScale: usesMegabytes ? 1_000_000 : 1000,
+                format: Format.rate)
+        }
+        if figures.cpuTemperature.hasData || figures.gpuTemperature.hasData {
+            MetricChart(
+                title: "Chip temperature, whole Mac", style: .separateLines, data: data, hovered: hovered,
+                hoveredTime: $hoveredTime,
+                series: [
+                    .init(name: "CPU", color: Theme.cpu, value: \.cpuTemperature),
+                    .init(name: "GPU", color: Theme.gpu, value: \.gpuTemperature),
+                ],
+                axisUnit: " °C", format: Format.temperature)
+        }
 
         if data.samplesPerPoint > 1 {
             Text("Each point is the average of \(data.samplesPerPoint) samples. The peaks above come from every sample.")
@@ -133,16 +166,26 @@ struct SessionDetailView: View {
     }
 }
 
-/// One metric over time. With several series they are stacked, so the top edge is the total.
+/// One metric over time.
 private struct MetricChart: View {
+    enum Style {
+        case line
+        /// The series add up, so the top edge is the total.
+        case stacked
+        /// The series do not add up, and the axis does not start at zero.
+        case separateLines
+    }
+
     struct Series: Identifiable {
         let name: String
         let color: Color
-        let value: (ChartData.Point) -> Double
+        /// Nil where there was no reading.
+        let value: (ChartData.Point) -> Double?
         var id: String { name }
     }
 
     let title: String
+    let style: Style
     let data: ChartData
     let hovered: ChartData.Point?
     @Binding var hoveredTime: Double?
@@ -152,8 +195,6 @@ private struct MetricChart: View {
     var axisScale = 1.0
     let format: (Double) -> String
 
-    private func total(_ point: ChartData.Point) -> Double { series.reduce(0) { $0 + $1.value(point) } }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 14) {
@@ -162,14 +203,16 @@ private struct MetricChart: View {
                     ForEach(series) { item in
                         HStack(spacing: 5) {
                             RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 10, height: 10)
-                            Text(item.name + (hovered.map { " " + format(item.value($0)) } ?? ""))
+                            Text(item.name + (hovered.flatMap(item.value).map { " " + format($0) } ?? ""))
                         }
                         .font(.caption).foregroundStyle(Theme.secondaryText)
                     }
                 }
                 Spacer()
                 if let hovered {
-                    Text("\(format(total(hovered))) at \(Format.duration(hovered.time))").font(.callout)
+                    let total = series.reduce(0) { $0 + ($1.value(hovered) ?? 0) }
+                    Text((style == .separateLines ? "" : format(total) + " ") + "at " + Format.duration(hovered.time))
+                        .font(.callout)
                 }
             }
             .monospacedDigit()
@@ -183,19 +226,23 @@ private struct MetricChart: View {
         Chart {
             ForEach(Array(series.enumerated()), id: \.element.id) { index, item in
                 ForEach(data.points) { point in
-                    let base = series[..<index].reduce(0) { $0 + $1.value(point) } / axisScale
-                    let top = base + item.value(point) / axisScale
-                    AreaMark(
-                        x: .value("Time", point.time),
-                        yStart: .value("From", base), yEnd: .value(item.name, top),
-                        series: .value("Series", "\(item.name) \(point.segment)"))
-                        .foregroundStyle(item.color.opacity(series.count > 1 ? 0.75 : 0.12))
-                    if series.count == 1 {
-                        LineMark(
-                            x: .value("Time", point.time), y: .value(item.name, top),
-                            series: .value("Series", "\(item.name) \(point.segment)"))
-                            .foregroundStyle(item.color)
-                            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    if let value = item.value(point) {
+                        let below = style == .stacked ? series[..<index].reduce(0) { $0 + ($1.value(point) ?? 0) } : 0
+                        let segment = "\(item.name) \(point.segment)"
+                        if style != .separateLines {
+                            AreaMark(
+                                x: .value("Time", point.time), yStart: .value("From", below / axisScale),
+                                yEnd: .value(item.name, (below + value) / axisScale),
+                                series: .value("Series", segment))
+                                .foregroundStyle(item.color.opacity(style == .stacked ? 0.75 : 0.12))
+                        }
+                        if style != .stacked {
+                            LineMark(
+                                x: .value("Time", point.time), y: .value(item.name, value / axisScale),
+                                series: .value("Series", segment))
+                                .foregroundStyle(item.color)
+                                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        }
                     }
                 }
             }
@@ -206,6 +253,7 @@ private struct MetricChart: View {
         }
         .chartXSelection(value: $hoveredTime)
         .chartXScale(domain: 0...max(data.points.last?.time ?? 1, 1))
+        .chartYScale(domain: .automatic(includesZero: style != .separateLines))
         .chartXAxis {
             AxisMarks { value in
                 AxisValueLabel { if let time = value.as(Double.self) { Text(Format.duration(time)) } }

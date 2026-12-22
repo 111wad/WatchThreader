@@ -31,13 +31,13 @@ public final class Recorder: @unchecked Sendable {
         self.store = store
         self.onTick = onTick
         self.onError = onError
-        session = Session(
-            id: UUID(), target: target, machine: .current, startedAt: .now, interval: interval, summary: Summary())
-        sampler = Sampler(system: LiveSystem(), bundlePath: target.resolvedPath)
+        session = Session(id: UUID(), target: target, machine: .current, startedAt: .now, interval: interval)
+        sampler = Sampler(
+            system: LiveSystem(), bundlePath: target.resolvedPath, coreCount: Machine.current.coreCount)
 
         try store.save(session)
         let samples = store.samplesFile(of: session.id)
-        try Data((Sample.csvHeader + "\n").utf8).write(to: samples)
+        try Data((SampleTable.header + "\n").utf8).write(to: samples)
         file = try FileHandle(forWritingTo: samples)
         try file.seekToEnd()
 
@@ -80,7 +80,7 @@ public final class Recorder: @unchecked Sendable {
         let tick = autoreleasepool { sampler.read() }
         if let sample = tick.sample {
             session.summary.add(sample)
-            pendingRows.append(sample.csvRow)
+            pendingRows.append(SampleTable.row(sample))
             if Double(pendingRows.count) * session.interval >= Self.secondsPerWrite {
                 do { try writePendingRows() } catch { onError(error) }
             }

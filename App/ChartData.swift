@@ -12,6 +12,10 @@ struct ChartData: Sendable {
         let cpuPercent: Double
         let gpuPercent: Double
         let memoryBytes: Double
+        let receivedBytesPerSecond: Double?
+        let sentBytesPerSecond: Double?
+        let cpuTemperature: Double?
+        let gpuTemperature: Double?
     }
 
     let points: [Point]
@@ -31,11 +35,18 @@ struct ChartData: Sendable {
             func average(_ value: (Sample) -> Double) -> Double {
                 bucket.reduce(0) { $0 + value($1) * $1.interval } / duration
             }
+            func averageIfKnown(_ value: (Sample) -> Double?) -> Double? {
+                bucket.allSatisfy { value($0) != nil } ? average { value($0) ?? 0 } : nil
+            }
             points.append(Point(
                 id: points.count, segment: segment, time: last.time,
                 cpuWatts: average(\.cpuWatts), gpuWatts: average { $0.gpuWatts ?? 0 },
                 cpuPercent: average(\.cpuPercent), gpuPercent: average(\.gpuPercent),
-                memoryBytes: average { Double($0.memoryBytes) }))
+                memoryBytes: average { Double($0.memoryBytes) },
+                receivedBytesPerSecond: averageIfKnown(\.receivedBytesPerSecond),
+                sentBytesPerSecond: averageIfKnown(\.sentBytesPerSecond),
+                cpuTemperature: averageIfKnown(\.cpuTemperature),
+                gpuTemperature: averageIfKnown(\.gpuTemperature)))
             bucket.removeAll(keepingCapacity: true)
         }
 

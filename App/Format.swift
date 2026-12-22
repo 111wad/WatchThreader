@@ -17,7 +17,24 @@ enum Format {
 
     static func watts(_ value: Double) -> String { number(value, decimals: value < 10 ? 2 : 1) + " W" }
 
-    static func percent(_ value: Double) -> String { number(value, decimals: value < 100 ? 1 : 0) + "%" }
+    /// Small values keep more detail, because a light app uses well under 1% of a Mac.
+    static func percent(_ value: Double) -> String {
+        number(value, decimals: value < 1 ? 2 : value < 100 ? 1 : 0) + "%"
+    }
+
+    static func temperature(_ celsius: Double) -> String { number(celsius, decimals: 0) + " °C" }
+
+    /// 1 MB is 1,000,000 bytes here, as is usual for network traffic.
+    static func data(_ bytes: Double) -> String {
+        switch bytes {
+        case ..<1000: number(bytes, decimals: 0) + " B"
+        case ..<1_000_000: number(bytes / 1000, decimals: 1) + " KB"
+        case ..<1_000_000_000: number(bytes / 1_000_000, decimals: 1) + " MB"
+        default: number(bytes / 1_000_000_000, decimals: 2) + " GB"
+        }
+    }
+
+    static func rate(_ bytesPerSecond: Double) -> String { data(bytesPerSecond) + "/s" }
 
     /// 1 GB is 1024 MB here, as in Activity Monitor.
     static func memory(_ bytes: Double) -> String {

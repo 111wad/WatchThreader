@@ -6,70 +6,110 @@ public struct Sample: Sendable, Equatable {
     public var time: Double
     /// Real length of the interval, in seconds. Rates use this, not the requested interval.
     public var interval: Double
-    /// 100 means one core fully busy, as in Activity Monitor.
+    /// 100 means every core of the Mac was busy.
     public var cpuPercent: Double
     /// 100 means the whole GPU was busy.
     public var gpuPercent: Double
     /// Physical footprint, the figure Activity Monitor shows as "Memory".
     public var memoryBytes: UInt64
     public var cpuWatts: Double
-    /// Estimate: GPU power split by each app's share of GPU time. Nil if the Mac does not report GPU energy.
+    /// GPU power split by each app's share of GPU time. Nil if the Mac does not report GPU energy.
     public var gpuWatts: Double?
-    public var diskReadBytes: UInt64
-    public var diskWrittenBytes: UInt64
-    public var idleWakeups: UInt64
-    public var processCount: Int
-
-    public init(
-        time: Double, interval: Double, cpuPercent: Double, gpuPercent: Double, memoryBytes: UInt64,
-        cpuWatts: Double, gpuWatts: Double?, diskReadBytes: UInt64 = 0, diskWrittenBytes: UInt64 = 0,
-        idleWakeups: UInt64 = 0, processCount: Int = 1
-    ) {
-        self.time = time
-        self.interval = interval
-        self.cpuPercent = cpuPercent
-        self.gpuPercent = gpuPercent
-        self.memoryBytes = memoryBytes
-        self.cpuWatts = cpuWatts
-        self.gpuWatts = gpuWatts
-        self.diskReadBytes = diskReadBytes
-        self.diskWrittenBytes = diskWrittenBytes
-        self.idleWakeups = idleWakeups
-        self.processCount = processCount
-    }
+    /// Nil if the Mac does not report network use.
+    public var networkReceivedBytes: UInt64?
+    public var networkSentBytes: UInt64?
+    /// °C, for the whole Mac. Nil if the Mac has no such sensors.
+    public var cpuTemperature: Double?
+    public var gpuTemperature: Double?
+    public var diskReadBytes: UInt64 = 0
+    public var diskWrittenBytes: UInt64 = 0
+    public var idleWakeups: UInt64 = 0
+    public var processCount = 1
 
     public var watts: Double { cpuWatts + (gpuWatts ?? 0) }
+    public var receivedBytesPerSecond: Double? { networkReceivedBytes.map { Double($0) / interval } }
+    public var sentBytesPerSecond: Double? { networkSentBytes.map { Double($0) / interval } }
 }
 
-extension Sample {
-    static let csvHeader =
-        "time_s,interval_s,cpu_percent,gpu_percent,memory_bytes,cpu_watts,gpu_watts,"
-        + "disk_read_bytes,disk_written_bytes,idle_wakeups,processes"
-
-    var csvRow: String {
-        func number(_ value: Double) -> String {
-            String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), value)
-        }
-        return [
-            number(time), number(interval), number(cpuPercent), number(gpuPercent), String(memoryBytes),
-            number(cpuWatts), gpuWatts.map(number) ?? "", String(diskReadBytes), String(diskWrittenBytes),
-            String(idleWakeups), String(processCount),
-        ].joined(separator: ",")
+/// Reads and writes `samples.csv`. Columns are found by name, so files from other versions can be read.
+struct SampleTable {
+    private enum Column: String, CaseIterable {
+        case time = "time_s"
+        case interval = "interval_s"
+        case cpu = "cpu_percent_of_mac"
+        case gpu = "gpu_percent"
+        case memory = "memory_bytes"
+        case cpuWatts = "cpu_watts"
+        case gpuWatts = "gpu_watts"
+        case received = "network_received_bytes"
+        case sent = "network_sent_bytes"
+        case cpuTemperature = "cpu_temperature_c"
+        case gpuTemperature = "gpu_temperature_c"
+        case diskRead = "disk_read_bytes"
+        case diskWritten = "disk_written_bytes"
+        case wakeups = "idle_wakeups"
+        case processes = "processes"
     }
 
-    /// Returns nil for the header and for a row cut short by a crash.
-    init?(csvRow: Substring) {
-        let fields = csvRow.split(separator: ",", omittingEmptySubsequences: false)
-        guard fields.count == 11,
-              let time = Double(fields[0]), let interval = Double(fields[1]),
-              let cpu = Double(fields[2]), let gpu = Double(fields[3]), let memory = UInt64(fields[4]),
-              let cpuWatts = Double(fields[5]),
-              let read = UInt64(fields[7]), let written = UInt64(fields[8]),
-              let wakeups = UInt64(fields[9]), let processes = Int(fields[10])
-        else { return nil }
-        self.init(
-            time: time, interval: interval, cpuPercent: cpu, gpuPercent: gpu, memoryBytes: memory,
-            cpuWatts: cpuWatts, gpuWatts: Double(fields[6]), diskReadBytes: read, diskWrittenBytes: written,
-            idleWakeups: wakeups, processCount: processes)
+    /// Version 0.1 stored the CPU so that 100 meant one core.
+    private static let oldCPUColumn = "cpu_percent"
+
+    static let header = Column.allCases.map(\.rawValue).joined(separator: ",")
+
+    static func row(_ sample: Sample) -> String {
+        func number(_ value: Double?) -> String {
+            value.map { String(format: "%.4f", locale: Locale(identifier: "en_US_POSIX"), $0) } ?? ""
+        }
+        func integer(_ value: UInt64?) -> String { value.map(String.init) ?? "" }
+
+        return Column.allCases.map { column in
+            switch column {
+            case .time: number(sample.time)
+            case .interval: number(sample.interval)
+            case .cpu: number(sample.cpuPercent)
+            case .gpu: number(sample.gpuPercent)
+            case .memory: integer(sample.memoryBytes)
+            case .cpuWatts: number(sample.cpuWatts)
+            case .gpuWatts: number(sample.gpuWatts)
+            case .received: integer(sample.networkReceivedBytes)
+            case .sent: integer(sample.networkSentBytes)
+            case .cpuTemperature: number(sample.cpuTemperature)
+            case .gpuTemperature: number(sample.gpuTemperature)
+            case .diskRead: integer(sample.diskReadBytes)
+            case .diskWritten: integer(sample.diskWrittenBytes)
+            case .wakeups: integer(sample.idleWakeups)
+            case .processes: String(sample.processCount)
+            }
+        }.joined(separator: ",")
+    }
+
+    /// Rows that are incomplete, such as one cut short by a crash, are skipped.
+    static func samples(in text: String, coreCount: Int) -> [Sample] {
+        let lines = text.split(separator: "\n")
+        guard let names = lines.first?.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        else { return [] }
+        let positions = Column.allCases.map { names.firstIndex(of: $0.rawValue) }
+        let positionOf = Dictionary(uniqueKeysWithValues: zip(Column.allCases, positions))
+        let oldCPUPosition = names.firstIndex(of: oldCPUColumn)
+
+        return lines.dropFirst().compactMap { line in
+            let fields = line.split(separator: ",", omittingEmptySubsequences: false)
+            guard fields.count == names.count else { return nil }
+            func field(_ column: Column) -> Substring? { positionOf[column].flatMap { $0 }.map { fields[$0] } }
+            func number(_ column: Column) -> Double? { field(column).flatMap { Double($0) } }
+            func integer(_ column: Column) -> UInt64? { field(column).flatMap { UInt64($0) } }
+
+            let oldCPU = oldCPUPosition.flatMap { Double(fields[$0]) }.map { $0 / Double(coreCount) }
+            guard let time = number(.time), let interval = number(.interval), let cpu = number(.cpu) ?? oldCPU,
+                  let gpu = number(.gpu), let memory = integer(.memory), let cpuWatts = number(.cpuWatts)
+            else { return nil }
+            return Sample(
+                time: time, interval: interval, cpuPercent: cpu, gpuPercent: gpu, memoryBytes: memory,
+                cpuWatts: cpuWatts, gpuWatts: number(.gpuWatts),
+                networkReceivedBytes: integer(.received), networkSentBytes: integer(.sent),
+                cpuTemperature: number(.cpuTemperature), gpuTemperature: number(.gpuTemperature),
+                diskReadBytes: integer(.diskRead) ?? 0, diskWrittenBytes: integer(.diskWritten) ?? 0,
+                idleWakeups: integer(.wakeups) ?? 0, processCount: integer(.processes).map(Int.init) ?? 1)
+        }
     }
 }

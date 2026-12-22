@@ -6,10 +6,18 @@ public struct Summary: Codable, Sendable, Equatable {
     public struct Metric: Codable, Sendable, Equatable {
         public private(set) var average = 0.0
         public private(set) var peak = 0.0
+        /// Seconds in which there was a value. 0 if the Mac does not report this metric.
+        public private(set) var seconds = 0.0
 
-        mutating func add(_ value: Double, weight: Double, totalWeight: Double) {
-            average += (value - average) * (weight / totalWeight)
-            peak = max(peak, value)
+        public var hasData: Bool { seconds > 0 }
+        /// For a metric per second, how much it adds up to.
+        public var total: Double { average * seconds }
+
+        mutating func add(_ value: Double?, seconds: Double) {
+            guard let value else { return }
+            peak = hasData ? max(peak, value) : value
+            self.seconds += seconds
+            average += (value - average) * (seconds / self.seconds)
         }
     }
 
@@ -20,18 +28,27 @@ public struct Summary: Codable, Sendable, Equatable {
     public private(set) var cpuPercent = Metric()
     public private(set) var gpuPercent = Metric()
     public private(set) var memoryBytes = Metric()
+    public private(set) var receivedBytesPerSecond = Metric()
+    public private(set) var sentBytesPerSecond = Metric()
+    public private(set) var cpuTemperature = Metric()
+    public private(set) var gpuTemperature = Metric()
 
     public init() {}
 
-    public var energyWattHours: Double { watts.average * measuredTime / 3600 }
+    public var energyWattHours: Double { watts.total / 3600 }
 
     public mutating func add(_ sample: Sample) {
-        guard sample.interval > 0 else { return }
-        measuredTime += sample.interval
+        let seconds = sample.interval
+        guard seconds > 0 else { return }
+        measuredTime += seconds
         sampleCount += 1
-        watts.add(sample.watts, weight: sample.interval, totalWeight: measuredTime)
-        cpuPercent.add(sample.cpuPercent, weight: sample.interval, totalWeight: measuredTime)
-        gpuPercent.add(sample.gpuPercent, weight: sample.interval, totalWeight: measuredTime)
-        memoryBytes.add(Double(sample.memoryBytes), weight: sample.interval, totalWeight: measuredTime)
+        watts.add(sample.watts, seconds: seconds)
+        cpuPercent.add(sample.cpuPercent, seconds: seconds)
+        gpuPercent.add(sample.gpuPercent, seconds: seconds)
+        memoryBytes.add(Double(sample.memoryBytes), seconds: seconds)
+        receivedBytesPerSecond.add(sample.receivedBytesPerSecond, seconds: seconds)
+        sentBytesPerSecond.add(sample.sentBytesPerSecond, seconds: seconds)
+        cpuTemperature.add(sample.cpuTemperature, seconds: seconds)
+        gpuTemperature.add(sample.gpuTemperature, seconds: seconds)
     }
 }
