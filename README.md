@@ -19,13 +19,23 @@ Activity Monitor shows every process at this moment. WatchThreader follows one a
 - **Light.** With its window closed it uses about 0.1% of the CPU, or less if you turn modules off.
 - **Private.** No account, no administrator password, and nothing leaves your Mac.
 
+## Install
+
+You need a Mac with Apple silicon and macOS 15 or later. With Homebrew:
+
+```sh
+brew install --cask 111wad/tap/watchthreader
+```
+
+Or open the DMG from the [latest release](https://github.com/111wad/WatchThreader/releases/latest) and drag WatchThreader to Applications.
+
+The app is not notarized by Apple, so macOS blocks it the first time. Open it once, then go to System Settings > Privacy & Security and choose **Open Anyway**.
+
 ## Use it
 
 1. Choose an app and press **Start Recording** (or **Open and Record** if it is closed).
 2. Use the app as you normally would. You can close the WatchThreader window meanwhile.
 3. Press **Stop**. The recording opens in **History** (⌘Y).
-
-There is no download yet, so for now you have to [build it](#build).
 
 ## Settings
 
@@ -78,7 +88,7 @@ An open window roughly doubles the cost of recording with all modules, because t
 
 ## Build
 
-You need a Mac with Apple silicon, macOS 15 or later, and Xcode 26 or later. Open `WatchThreader.xcodeproj` and press Run, or:
+You need Xcode 26 or later. Open `WatchThreader.xcodeproj` and press Run, or:
 
 ```sh
 xcodebuild -project WatchThreader.xcodeproj -scheme WatchThreader -configuration Release -derivedDataPath build build
