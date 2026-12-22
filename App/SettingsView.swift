@@ -62,7 +62,7 @@ private struct IconPicker: View {
         HStack(spacing: 6) {
             ForEach(AppSettings.Icon.allCases, id: \.self) { icon in
                 Button { selection = icon } label: {
-                    Image(icon.image).resizable().interpolation(.high).frame(width: 56, height: 56)
+                    Image(nsImage: icon.image ?? NSImage()).resizable().interpolation(.high).frame(width: 56, height: 56)
                         .padding(3)
                         .background {
                             RoundedRectangle(cornerRadius: 12)

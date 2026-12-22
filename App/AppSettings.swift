@@ -48,8 +48,8 @@ final class AppSettings {
         didSet {
             guard icon != oldValue else { return }
             Self.store(icon.rawValue, Key.icon)
-            NSApp.applicationIconImage = icon.replacement
             changeIconOfFile()
+            NSApp.applicationIconImage = icon.image
         }
     }
 
@@ -85,10 +85,11 @@ final class AppSettings {
     func applyAtLaunch() {
         applyHome()
         applyAppearance()
-        guard icon != .camo else { return }
-        NSApp.applicationIconImage = icon.replacement
-        // An update brings back the original icon.
-        if !hasChangedIconOfFile { changeIconOfFile() }
+        // The Dock already shows the icon of the file. An update brings back the original one.
+        if icon != .camo, !hasChangedIconOfFile {
+            changeIconOfFile()
+            NSApp.applicationIconImage = icon.image
+        }
     }
 
     private func applyHome() { NSApp.setActivationPolicy(home == .dock ? .regular : .accessory) }
@@ -112,20 +113,18 @@ final class AppSettings {
     /// Makes the icon stay in the Dock and in Finder while the app is closed. If the app is in a folder
     /// it cannot write to, the icon only changes while it is open.
     private func changeIconOfFile() {
-        NSWorkspace.shared.setIcon(icon.replacement, forFile: Bundle.main.bundlePath)
+        NSWorkspace.shared.setIcon(icon == .camo ? nil : icon.image, forFile: Bundle.main.bundlePath)
     }
 }
 
 extension AppSettings.Icon {
-    var image: ImageResource {
+    /// An icon file has an image for each size. The Dock reduces a single large one badly, with jagged lines.
+    var image: NSImage? {
         switch self {
-        case .camo: .iconCamo
-        case .digitalCamo: .iconDigitalCamo
-        case .arctic: .iconArctic
-        case .digitalArctic: .iconDigitalArctic
+        case .camo: NSImage(named: "Camo")
+        case .digitalCamo: NSImage(named: "DigitalCamo")
+        case .arctic: NSImage(named: "Arctic")
+        case .digitalArctic: NSImage(named: "DigitalArctic")
         }
     }
-
-    /// Nil for the icon the app is built with.
-    fileprivate var replacement: NSImage? { self == .camo ? nil : NSImage(resource: image) }
 }
