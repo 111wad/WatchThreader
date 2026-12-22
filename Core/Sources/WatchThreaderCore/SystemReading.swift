@@ -38,10 +38,13 @@ public struct NetworkUse: Sendable, Equatable {
     public var sentBytes: UInt64
 }
 
-/// Averages of the chip's sensors, in °C. Nil if the Mac has no such sensors.
+/// In °C. Nil if the Mac has no such sensors.
 public struct Temperatures: Sendable, Equatable {
+    /// Average of the sensors in the cores.
     public var cpu: Double?
     public var gpu: Double?
+    /// The hottest part of the battery. Nil on a Mac without one.
+    public var battery: Double?
 }
 
 /// Everything the sampler needs from macOS, so tests can replace it.

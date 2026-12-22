@@ -20,15 +20,20 @@ public final class LiveSystem: SystemReading {
     private let nanosecondsPerTick: Double
     private let responsiblePID: ResponsiblePID?
     private let coalitionUsage: CoalitionUsage?
-    private let gpuEnergyMeter = GPUEnergyMeter()
-    private let networkMeter = NetworkMeter(coalition: LiveSystem.coalition)
-    private let temperatureMeter = TemperatureMeter()
+    private let gpuEnergyMeter: GPUEnergyMeter?
+    private let networkMeter: NetworkMeter?
+    private let temperatureMeter: TemperatureMeter?
 
     private var pidBuffer = [pid_t](repeating: 0, count: 4096)
     private var pathBuffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
     private var gpuClientOwners: [UInt64: pid_t] = [:]
 
-    public init() {
+    /// Only sets up what the modules need. The network statistics, for one, cost something just by being on.
+    public init(modules: Set<Module> = .all) {
+        gpuEnergyMeter = modules.contains(.power) ? GPUEnergyMeter() : nil
+        networkMeter = modules.contains(.network) ? NetworkMeter(coalition: Self.coalition) : nil
+        temperatureMeter = modules.contains(.temperature) ? TemperatureMeter() : nil
+
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
         nanosecondsPerTick = Double(timebase.numer) / Double(timebase.denom)

@@ -1,10 +1,38 @@
 <p align="center"><img src="docs/icon.png" width="160" alt="WatchThreader icon: a green and purple radar screen in a camouflage frame"></p>
 
-# WatchThreader
+<h1 align="center">WatchThreader</h1>
 
-Measure what one macOS app really uses, for as long as you want, and keep the results.
+<p align="center">Measure what one Mac app really uses, for as long as you want, and keep the results.</p>
 
-Pick an app, whether it is open or not, press record, and stop when you are done. Every recording is saved with its averages, peaks and charts.
+<p align="center">macOS 15 or later · Apple silicon · GPL-3.0</p>
+
+<p align="center">
+  <img src="docs/recorder.png" width="250" alt="The main window while it records Chess: power, memory, CPU, GPU, network and temperature">
+  <img src="docs/history.png" width="560" alt="A finished recording of Chess, with averages, peaks and charts">
+</p>
+
+Activity Monitor shows every process at this moment. WatchThreader follows one app, adds up all its processes, and tells you what it used from start to stop: average, peak and total.
+
+- **Any app, open or not.** If it is closed, WatchThreader opens it and measures its launch too.
+- **The whole app.** Helpers, browser tabs and command-line tools count, even those that last a few milliseconds.
+- **Results that stay.** Every recording is saved with its charts, and can be exported as CSV.
+- **Light.** With its window closed it uses about 0.1% of the CPU, or less if you turn modules off.
+- **Private.** No account, no administrator password, and nothing leaves your Mac.
+
+## Use it
+
+1. Choose an app and press **Start Recording** (or **Open and Record** if it is closed).
+2. Use the app as you normally would. You can close the WatchThreader window meanwhile.
+3. Press **Stop**. The recording opens in **History** (⌘Y).
+
+There is no download yet, so for now you have to [build it](#build).
+
+## Settings
+
+Open them with the gear button or ⌘, (comma).
+
+- **Keep WatchThreader in** the Dock or the menu bar. It waits there while its windows are closed. From the menu bar item you can start and stop a recording and open every window.
+- **Modules** turns each group of figures on or off: power, memory, CPU, GPU, network and temperature. What is off is not recorded, which also makes WatchThreader lighter.
 
 ## What it measures
 
@@ -15,9 +43,9 @@ Pick an app, whether it is open or not, press record, and stop when you are done
 | GPU (%) | Time per app in the graphics driver | 100% is the whole GPU |
 | Memory (MB/GB and % of the Mac) | Physical footprint | Same figure as "Memory" in Activity Monitor |
 | Network (download and upload) | Bytes per connection, from the system's network statistics | Traffic inside the Mac (localhost) is not included |
-| Chip temperature (°C) | Average of the sensors in the CPU cores and in the GPU | Belongs to the whole Mac, not to one app. The hottest spot can be over 20 °C hotter |
+| Temperature (°C) | CPU and GPU: average of the sensors in each. Battery: its hottest sensor | Belongs to the whole Mac, not to one app. The hottest spot of the chip can be over 20 °C hotter. A Mac without a battery shows only the chip |
 
-Disk reads and writes, idle wake-ups and the number of processes are saved in the CSV too.
+Disk reads and writes, idle wake-ups and the number of processes are always saved in the CSV too.
 
 An app is more than one process. WatchThreader adds up the app and everything it starts: helpers, browser tabs and command-line tools, including those that end before anyone could list them. So measuring a code editor includes what runs in its terminal.
 
@@ -38,23 +66,26 @@ CPU watts come from Apple's own energy model of the chip, not from a power meter
 
 ## What it costs
 
-Recording VS Code, with 53 processes, once per second on an M4 took 0.08% of the CPU and 1.4 mW with the window hidden, and 0.16% and 2.8 mW with it visible. For the cleanest measurement, hide the window while recording: nothing is drawn, and the recording goes on.
+Measured on an M4 while recording VS Code once per second with the window closed:
 
-## Requirements
+| Modules on | CPU of the Mac | Power |
+|---|---|---|
+| All | 0.09% | 1.9 mW |
+| All but network and temperature | 0.05% | 0.9 mW |
+| Only CPU and memory | 0.01% | 0.2 mW |
 
-- macOS 15 or later on Apple silicon
-- Xcode 26 or later to build it
-
-No administrator password is needed.
+An open window roughly doubles the cost of recording with all modules, because the live figures have to be drawn. For the cleanest measurement, close it or hide it: the recording goes on.
 
 ## Build
 
-Open `WatchThreader.xcodeproj` and press Run, or:
+You need a Mac with Apple silicon, macOS 15 or later, and Xcode 26 or later. Open `WatchThreader.xcodeproj` and press Run, or:
 
 ```sh
 xcodebuild -project WatchThreader.xcodeproj -scheme WatchThreader -configuration Release -derivedDataPath build build
 open build/Build/Products/Release/WatchThreader.app
 ```
+
+If the Dock shows a blank icon after updating from an earlier build, choose Product > Clean Build Folder in Xcode and run it again. macOS had remembered the old one.
 
 Run the tests with `cd Core && swift test`. Two of them open a small test app for a few seconds.
 
@@ -67,6 +98,7 @@ Samples are written every 15 seconds. If WatchThreader is killed, the recording 
 ## Limits
 
 - Several figures rely on system interfaces Apple does not document. If a macOS version removes one, that figure is left out. For the same reason the app cannot be sandboxed or sold on the Mac App Store.
+- WatchThreader has only been run on an M4 with macOS 27.3 so far.
 - The meaning of the temperature sensors was only checked on an M4. Other chips may show no temperature.
 - An app started from a terminal shares its counters with it, so it is read process by process. Helpers that start and end between two samples are then missed.
 - Work that the system does for an app, such as drawing its windows on screen, counts for the system.

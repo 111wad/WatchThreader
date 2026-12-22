@@ -23,6 +23,7 @@ final class AppModel {
     private(set) var latest: Sample?
     private(set) var sessions: [Session] = []
 
+    let settings = AppSettings()
     @ObservationIgnored let store = SessionStore()
     @ObservationIgnored private var recorder: Recorder?
     @ObservationIgnored private var activity: (any NSObjectProtocol)?
@@ -32,7 +33,7 @@ final class AppModel {
     init() {
         loadSessions()
         NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main
+            forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateTickReporting() }
         }
@@ -56,7 +57,7 @@ final class AppModel {
         guard let target, !isRecording else { return }
         do {
             recorder = try Recorder(
-                target: target, interval: interval, store: store,
+                target: target, interval: interval, modules: settings.modules, store: store,
                 onTick: { [weak self] tick in
                     DispatchQueue.main.async { self?.show(tick) }
                 },
@@ -122,6 +123,10 @@ final class AppModel {
     }
 
     private func updateTickReporting() {
-        recorder?.setReportsTicks(NSApp.occlusionState.contains(.visible))
+        // Not the app's own state, which the menu bar item keeps visible.
+        let isVisible = NSApp.windows.contains {
+            $0.identifier?.rawValue.hasPrefix(WindowID.recorder) == true && $0.occlusionState.contains(.visible)
+        }
+        recorder?.setReportsTicks(isVisible)
     }
 }

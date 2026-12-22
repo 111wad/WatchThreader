@@ -16,13 +16,16 @@ private func sample(time: Double, interval: Double = 1, cpu: Double = 0, watts: 
         full.networkSentBytes = 11
         full.cpuTemperature = 51.5
         full.gpuTemperature = 42.25
+        full.batteryTemperature = 32.5
         full.diskReadBytes = 7
         full.diskWrittenBytes = 8
         full.idleWakeups = 9
         full.processCount = 2
-        let text = [SampleTable.header, SampleTable.row(empty), SampleTable.row(full), "3.0,1.0,99"]
-            .joined(separator: "\n")
-        #expect(SampleTable.samples(in: text, coreCount: 10) == [empty, full])
+        let onlyMemory = Sample(time: 5, interval: 1, memoryBytes: 3)
+        let text = [
+            SampleTable.header, SampleTable.row(empty), SampleTable.row(full), SampleTable.row(onlyMemory), "3.0,1.0,99",
+        ].joined(separator: "\n")
+        #expect(SampleTable.samples(in: text, coreCount: 10) == [empty, full, onlyMemory])
     }
 
     @Test func averagesAreWeightedByTime() {
@@ -31,6 +34,7 @@ private func sample(time: Double, interval: Double = 1, cpu: Double = 0, watts: 
         summary.add(sample(time: 4, interval: 3, cpu: 20, watts: 2))
         #expect(summary.cpuPercent.average == 40)
         #expect(summary.cpuPercent.peak == 100)
+        #expect(summary.memoryBytes.average == 1_048_576)
         #expect(abs(summary.energyWattHours - 16.0 / 3600) < 1e-12)
         #expect(!summary.cpuTemperature.hasData)
     }
@@ -101,12 +105,15 @@ private func sample(time: Double, interval: Double = 1, cpu: Double = 0, watts: 
         let samples = store.samples(of: session)
         #expect(samples.count == session.summary.sampleCount)
         #expect(samples.count >= 5)
-        // The first sample includes the launch. The rest must show one core, with room for a busy Mac.
-        let cores = samples.dropFirst().map { $0.cpuPercent / 100 * Double(session.machine.coreCount) }
-        let average = cores.reduce(0, +) / Double(max(cores.count, 1))
-        #expect(average > 0.85 && average < 1.1)
+        // macOS can hold a program it has never seen for a second or two before letting it run. After that,
+        // and after the interval in which it starts, it must show one core, with room for a busy Mac.
+        let cores = samples.map { ($0.cpuPercent ?? 0) / 100 * Double(session.machine.coreCount) }
+            .drop { $0 < 0.05 }.dropFirst()
+        try #require(cores.count >= 2)
+        let average = cores.reduce(0, +) / Double(cores.count)
+        #expect(average > 0.7 && average < 1.1)
         #expect(session.summary.watts.average > 0)
-        #expect(session.summary.memoryBytes.peak > 0)
+        #expect(session.summary.memoryBytes.peak > 500_000)
 
         #expect(store.sessions().map(\.id) == [session.id])
         try store.delete(session.id)

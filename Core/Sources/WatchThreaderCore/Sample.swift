@@ -1,32 +1,35 @@
 import Foundation
 
 /// What the measured app used during one sampling interval, all its processes added up.
+///
+/// A figure is nil if its module is off or if the Mac does not report it.
 public struct Sample: Sendable, Equatable {
     /// Seconds since the recording started. Time the Mac spent asleep is not counted.
     public var time: Double
     /// Real length of the interval, in seconds. Rates use this, not the requested interval.
     public var interval: Double
     /// 100 means every core of the Mac was busy.
-    public var cpuPercent: Double
+    public var cpuPercent: Double?
     /// 100 means the whole GPU was busy.
-    public var gpuPercent: Double
+    public var gpuPercent: Double?
     /// Physical footprint, the figure Activity Monitor shows as "Memory".
-    public var memoryBytes: UInt64
-    public var cpuWatts: Double
-    /// GPU power split by each app's share of GPU time. Nil if the Mac does not report GPU energy.
+    public var memoryBytes: UInt64?
+    public var cpuWatts: Double?
+    /// GPU power split by each app's share of GPU time.
     public var gpuWatts: Double?
-    /// Nil if the Mac does not report network use.
     public var networkReceivedBytes: UInt64?
     public var networkSentBytes: UInt64?
-    /// °C, for the whole Mac. Nil if the Mac has no such sensors.
+    /// °C, for the whole Mac.
     public var cpuTemperature: Double?
     public var gpuTemperature: Double?
+    /// Nil on a Mac without a battery.
+    public var batteryTemperature: Double?
     public var diskReadBytes: UInt64 = 0
     public var diskWrittenBytes: UInt64 = 0
     public var idleWakeups: UInt64 = 0
     public var processCount = 1
 
-    public var watts: Double { cpuWatts + (gpuWatts ?? 0) }
+    public var watts: Double? { cpuWatts.map { $0 + (gpuWatts ?? 0) } }
     public var receivedBytesPerSecond: Double? { networkReceivedBytes.map { Double($0) / interval } }
     public var sentBytesPerSecond: Double? { networkSentBytes.map { Double($0) / interval } }
 }
@@ -45,6 +48,7 @@ struct SampleTable {
         case sent = "network_sent_bytes"
         case cpuTemperature = "cpu_temperature_c"
         case gpuTemperature = "gpu_temperature_c"
+        case batteryTemperature = "battery_temperature_c"
         case diskRead = "disk_read_bytes"
         case diskWritten = "disk_written_bytes"
         case wakeups = "idle_wakeups"
@@ -75,6 +79,7 @@ struct SampleTable {
             case .sent: integer(sample.networkSentBytes)
             case .cpuTemperature: number(sample.cpuTemperature)
             case .gpuTemperature: number(sample.gpuTemperature)
+            case .batteryTemperature: number(sample.batteryTemperature)
             case .diskRead: integer(sample.diskReadBytes)
             case .diskWritten: integer(sample.diskWrittenBytes)
             case .wakeups: integer(sample.idleWakeups)
@@ -100,14 +105,13 @@ struct SampleTable {
             func integer(_ column: Column) -> UInt64? { field(column).flatMap { UInt64($0) } }
 
             let oldCPU = oldCPUPosition.flatMap { Double(fields[$0]) }.map { $0 / Double(coreCount) }
-            guard let time = number(.time), let interval = number(.interval), let cpu = number(.cpu) ?? oldCPU,
-                  let gpu = number(.gpu), let memory = integer(.memory), let cpuWatts = number(.cpuWatts)
-            else { return nil }
+            guard let time = number(.time), let interval = number(.interval) else { return nil }
             return Sample(
-                time: time, interval: interval, cpuPercent: cpu, gpuPercent: gpu, memoryBytes: memory,
-                cpuWatts: cpuWatts, gpuWatts: number(.gpuWatts),
+                time: time, interval: interval, cpuPercent: number(.cpu) ?? oldCPU, gpuPercent: number(.gpu),
+                memoryBytes: integer(.memory), cpuWatts: number(.cpuWatts), gpuWatts: number(.gpuWatts),
                 networkReceivedBytes: integer(.received), networkSentBytes: integer(.sent),
                 cpuTemperature: number(.cpuTemperature), gpuTemperature: number(.gpuTemperature),
+                batteryTemperature: number(.batteryTemperature),
                 diskReadBytes: integer(.diskRead) ?? 0, diskWrittenBytes: integer(.diskWritten) ?? 0,
                 idleWakeups: integer(.wakeups) ?? 0, processCount: integer(.processes).map(Int.init) ?? 1)
         }

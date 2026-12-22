@@ -1,10 +1,11 @@
 import Foundation
 import IOKit
 
-/// Reads the temperature sensors inside the chip from the SMC, the Mac's hardware controller.
+/// Reads the temperature sensors of the chip and the battery from the SMC, the Mac's hardware controller.
 ///
 /// Apple does not document the sensors. Names starting with "Tp" and "Te" follow the load of the performance and
-/// efficiency cores, and "Tg" that of the GPU. This was checked on an M4. A group that a chip lacks is left out.
+/// efficiency cores, and "Tg" that of the GPU. "TB0T" is the highest of the battery's own sensors.
+/// This was checked on an M4. A group that a Mac lacks is left out.
 final class TemperatureMeter {
     /// The structure the SMC driver exchanges, with the layout it expects. Only some fields are used here.
     private struct Message {
@@ -26,14 +27,16 @@ final class TemperatureMeter {
 
     private static let floatType = code("flt ")
     /// Sensors that are switched off report values such as 0 or -22.
-    private static let plausible: ClosedRange<Float> = 10...130
+    private static let plausible: ClosedRange<Float> = 1...130
 
     private var connection: io_connect_t = 0
     private var cpuSensors: [UInt32] = []
     private var gpuSensors: [UInt32] = []
+    private let batterySensors: [UInt32]
 
     init?() {
         guard MemoryLayout<Message>.size == 80 else { return nil }
+        batterySensors = Self.hasBattery() ? [Self.code("TB0T")] : []
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
         guard service != 0 else { return nil }
         defer { IOObjectRelease(service) }
@@ -41,12 +44,21 @@ final class TemperatureMeter {
 
         cpuSensors = sensors(prefix: "Te") + sensors(prefix: "Tp")
         gpuSensors = sensors(prefix: "Tg")
-        if cpuSensors.isEmpty && gpuSensors.isEmpty { return nil }
     }
 
     deinit { if connection != 0 { IOServiceClose(connection) } }
 
-    func read() -> Temperatures { Temperatures(cpu: average(cpuSensors), gpu: average(gpuSensors)) }
+    func read() -> Temperatures {
+        Temperatures(cpu: average(cpuSensors), gpu: average(gpuSensors), battery: average(batterySensors))
+    }
+
+    private static func hasBattery() -> Bool {
+        let battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard battery != 0 else { return false }
+        defer { IOObjectRelease(battery) }
+        let installed = IORegistryEntryCreateCFProperty(battery, "BatteryInstalled" as CFString, kCFAllocatorDefault, 0)
+        return installed?.takeRetainedValue() as? Bool ?? false
+    }
 
     private func average(_ sensors: [UInt32]) -> Double? {
         let values = sensors.compactMap(temperature).filter(Self.plausible.contains)

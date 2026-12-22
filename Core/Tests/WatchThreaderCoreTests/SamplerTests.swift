@@ -12,16 +12,30 @@ private final class FakeSystem: SystemReading {
     var gpuJoules: Double? = 0
     var network: [NetworkUse]? = []
     var chip = Temperatures()
+    /// What the sampler asked for, by the module it is for.
+    var readings: Set<Module> = []
 
     func now() -> UInt64 { time }
     func processIDs() -> [pid_t] { identities.keys.sorted() }
     func identity(of pid: pid_t) -> ProcessIdentity { identities[pid]! }
     func totals(ofProcess pid: pid_t) -> ResourceTotals? { processTotals[pid] }
     func totals(ofCoalition id: UInt64) -> ResourceTotals? { coalitionTotals[id] }
-    func gpuClients() -> [GPUClient] { clients }
-    func gpuEnergyJoules() -> Double? { gpuJoules }
-    func networkUse() -> [NetworkUse]? { network }
-    func temperatures() -> Temperatures { chip }
+    func gpuClients() -> [GPUClient] {
+        readings.insert(.gpu)
+        return clients
+    }
+    func gpuEnergyJoules() -> Double? {
+        readings.insert(.power)
+        return gpuJoules
+    }
+    func networkUse() -> [NetworkUse]? {
+        readings.insert(.network)
+        return network
+    }
+    func temperatures() -> Temperatures {
+        readings.insert(.temperature)
+        return chip
+    }
 
     /// Process IDs double as unique IDs, so a higher number means a later process.
     func add(_ pid: pid_t, _ path: String, coalition: UInt64, responsible: pid_t? = nil) {
@@ -46,8 +60,8 @@ private let second: UInt64 = 1_000_000_000
 @Suite struct SamplerTests {
     private let system = FakeSystem()
 
-    private func makeSampler(coreCount: Int = 1) -> Sampler<FakeSystem> {
-        Sampler(system: system, bundlePath: appPath, coreCount: coreCount)
+    private func makeSampler(coreCount: Int = 1, modules: Set<Module> = .all) -> Sampler<FakeSystem> {
+        Sampler(system: system, bundlePath: appPath, coreCount: coreCount, modules: modules)
     }
 
     @Test func firstReadingIsOnlyAStartingPoint() throws {
@@ -190,7 +204,7 @@ private let second: UInt64 = 1_000_000_000
         system.clients[1].gpuNanoseconds += 100_000_000
         system.gpuJoules = 8
         let sample = try #require(sampler.read().sample)
-        #expect(abs(sample.gpuPercent - 30) < 1e-9)
+        #expect(abs(try #require(sample.gpuPercent) - 30) < 1e-9)
         #expect(abs(try #require(sample.gpuWatts) - 6) < 1e-9)
     }
 
@@ -231,5 +245,31 @@ private let second: UInt64 = 1_000_000_000
         #expect(sample.gpuWatts == nil)
         #expect(sample.networkReceivedBytes == nil)
         #expect(sample.cpuTemperature == nil)
+        #expect(sample.batteryTemperature == nil)
+    }
+
+    @Test(arguments: Module.allCases)
+    func onlyTheModuleThatIsOnIsMeasured(module: Module) throws {
+        system.add(10, mainPath, coalition: 5)
+        system.chip = Temperatures(cpu: 50, gpu: 40, battery: 30)
+        var sampler = makeSampler(modules: [module])
+        _ = sampler.read()
+        system.advance(seconds: 1)
+        let sample = try #require(sampler.read().sample)
+        #expect((sample.watts != nil) == (module == .power))
+        #expect((sample.gpuWatts != nil) == (module == .power))
+        #expect((sample.memoryBytes != nil) == (module == .memory))
+        #expect((sample.cpuPercent != nil) == (module == .cpu))
+        #expect((sample.gpuPercent != nil) == (module == .gpu))
+        #expect((sample.networkReceivedBytes != nil) == (module == .network))
+        #expect((sample.cpuTemperature != nil) == (module == .temperature))
+
+        let expected: Set<Module> =
+            switch module {
+            case .power: [.power, .gpu]
+            case .cpu, .memory: []
+            default: [module]
+            }
+        #expect(system.readings == expected)
     }
 }

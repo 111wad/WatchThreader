@@ -44,8 +44,9 @@ public struct Machine: Codable, Sendable, Equatable {
 }
 
 public struct Session: Codable, Sendable, Identifiable, Equatable {
-    /// 1 was used by version 0.1, whose summary had fewer metrics and another CPU scale.
-    static let currentFormat = 2
+    /// Goes up when the summary changes. The summary of an older recording is computed again from its samples.
+    /// 1: version 0.1, with another CPU scale. 2: network and chip temperature. 3: battery temperature.
+    static let currentFormat = 3
 
     var format = Session.currentFormat
     public var id: UUID

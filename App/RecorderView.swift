@@ -22,6 +22,8 @@ struct RecorderView: View {
                 .disabled(model.isRecording)
                 Spacer()
                 Button("History", systemImage: "clock.arrow.circlepath") { openWindow(id: WindowID.history) }
+                Button("Settings", systemImage: "gearshape") { openWindow(id: WindowID.settings) }
+                    .labelStyle(.iconOnly).help("Settings")
             }
             .controlSize(.small)
         }
@@ -29,7 +31,7 @@ struct RecorderView: View {
         .frame(width: 340)
         .background(Theme.background)
         .containerBackground(Theme.background, for: .window)
-        .toolbarBackground(.hidden, for: .windowToolbar)
+        .overlay { TitleBar() }
         .foregroundStyle(Theme.text)
         .tint(Theme.cpu)
         .alert("Something went wrong", isPresented: $model.errorMessage.isPresent) {
@@ -85,6 +87,29 @@ struct RecorderView: View {
     }
 }
 
+/// Stands in for the system's title, which cannot show the version in a lighter font.
+private struct TitleBar: View {
+    @Environment(\.appearsActive) private var appearsActive
+
+    private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    private static let widthOfWindowButtons = 84.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let height = geometry.safeAreaInsets.top
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("WatchThreader").font(.headline)
+                Text("v" + Self.version).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.secondaryText)
+            }
+            .opacity(appearsActive ? 0.85 : 0.45)
+            .padding(.leading, Self.widthOfWindowButtons)
+            .frame(height: height)
+            .offset(y: -height)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
 private struct StatusLine: View {
     @Environment(AppModel.self) private var model
 
@@ -117,40 +142,56 @@ private struct LiveFigures: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let sample = model.latest
+        let shown = Module.allCases.filter(model.settings.modules.contains)
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-            GridRow {
-                Tile(title: "Power", value: sample.map { Format.watts($0.watts) }, detail: sample.map(powerDetail))
-                Tile(
-                    title: "Memory", value: sample.map { Format.memory(Double($0.memoryBytes)) },
-                    detail: sample.map(memoryDetail))
-            }
-            GridRow {
-                Tile(
-                    title: "CPU", value: sample.map { Format.percent($0.cpuPercent) },
-                    detail: "100% = all \(Machine.current.coreCount) cores", color: Theme.cpu)
-                Tile(
-                    title: "GPU", value: sample.map { Format.percent($0.gpuPercent) },
-                    detail: "100% = whole GPU", color: Theme.gpu)
-            }
-            GridRow {
-                Tile(
-                    title: "Network", value: sample?.receivedBytesPerSecond.map { "↓ " + Format.rate($0) },
-                    detail: sample?.sentBytesPerSecond.map { "↑ " + Format.rate($0) })
-                Tile(
-                    title: "Chip temperature", value: sample.flatMap(temperature),
-                    detail: "CPU / GPU, whole Mac")
+            ForEach(Array(stride(from: 0, to: shown.count, by: 2)), id: \.self) { index in
+                GridRow {
+                    if index + 1 < shown.count {
+                        tile(shown[index])
+                        tile(shown[index + 1])
+                    } else {
+                        tile(shown[index]).gridCellColumns(2)
+                    }
+                }
             }
         }
     }
 
-    private func powerDetail(_ sample: Sample) -> String {
-        guard let gpu = sample.gpuWatts else { return "CPU only" }
-        return "CPU \(Format.watts(sample.cpuWatts)) · GPU \(Format.watts(gpu))"
+    private func tile(_ module: Module) -> Tile {
+        let sample = model.latest
+        return switch module {
+        case .power:
+            Tile(title: "Power", value: sample?.watts.map(Format.watts), detail: sample.flatMap(powerDetail))
+        case .memory:
+            Tile(
+                title: "Memory", value: sample?.memoryBytes.map { Format.memory(Double($0)) },
+                detail: sample?.memoryBytes.map {
+                    Format.percent(Double($0) / Double(Machine.current.memoryBytes) * 100) + " of this Mac"
+                })
+        case .cpu:
+            Tile(
+                title: "CPU", value: sample?.cpuPercent.map(Format.percent),
+                detail: "100% = all \(Machine.current.coreCount) cores", color: Theme.cpu)
+        case .gpu:
+            Tile(
+                title: "GPU", value: sample?.gpuPercent.map(Format.percent), detail: "100% = whole GPU",
+                color: Theme.gpu)
+        case .network:
+            Tile(
+                title: "Network", value: sample?.receivedBytesPerSecond.map { "↓ " + Format.rate($0) },
+                detail: sample?.sentBytesPerSecond.map { "↑ " + Format.rate($0) })
+        case .temperature:
+            Tile(
+                title: "Mac temperature", value: sample.flatMap(temperature),
+                // A Mac without a battery shows nothing about it.
+                detail: "CPU / GPU" + (sample?.batteryTemperature.map { " · Battery " + Format.temperature($0) } ?? ""))
+        }
     }
 
-    private func memoryDetail(_ sample: Sample) -> String {
-        Format.percent(Double(sample.memoryBytes) / Double(Machine.current.memoryBytes) * 100) + " of this Mac"
+    private func powerDetail(_ sample: Sample) -> String? {
+        guard let cpu = sample.cpuWatts else { return nil }
+        guard let gpu = sample.gpuWatts else { return "CPU only" }
+        return "CPU \(Format.watts(cpu)) · GPU \(Format.watts(gpu))"
     }
 
     private func temperature(_ sample: Sample) -> String? {

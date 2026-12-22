@@ -6,7 +6,7 @@ public struct Summary: Codable, Sendable, Equatable {
     public struct Metric: Codable, Sendable, Equatable {
         public private(set) var average = 0.0
         public private(set) var peak = 0.0
-        /// Seconds in which there was a value. 0 if the Mac does not report this metric.
+        /// Seconds in which there was a value. 0 if the metric was off or the Mac does not report it.
         public private(set) var seconds = 0.0
 
         public var hasData: Bool { seconds > 0 }
@@ -32,6 +32,7 @@ public struct Summary: Codable, Sendable, Equatable {
     public private(set) var sentBytesPerSecond = Metric()
     public private(set) var cpuTemperature = Metric()
     public private(set) var gpuTemperature = Metric()
+    public private(set) var batteryTemperature = Metric()
 
     public init() {}
 
@@ -45,10 +46,11 @@ public struct Summary: Codable, Sendable, Equatable {
         watts.add(sample.watts, seconds: seconds)
         cpuPercent.add(sample.cpuPercent, seconds: seconds)
         gpuPercent.add(sample.gpuPercent, seconds: seconds)
-        memoryBytes.add(Double(sample.memoryBytes), seconds: seconds)
+        memoryBytes.add(sample.memoryBytes.map { Double($0) }, seconds: seconds)
         receivedBytesPerSecond.add(sample.receivedBytesPerSecond, seconds: seconds)
         sentBytesPerSecond.add(sample.sentBytesPerSecond, seconds: seconds)
         cpuTemperature.add(sample.cpuTemperature, seconds: seconds)
         gpuTemperature.add(sample.gpuTemperature, seconds: seconds)
+        batteryTemperature.add(sample.batteryTemperature, seconds: seconds)
     }
 }

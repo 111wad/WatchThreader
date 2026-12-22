@@ -7,15 +7,16 @@ struct ChartData: Sendable {
         /// Changes after every stretch in which the app was closed, so that no line is drawn across it.
         let segment: Int
         let time: Double
-        let cpuWatts: Double
-        let gpuWatts: Double
-        let cpuPercent: Double
-        let gpuPercent: Double
-        let memoryBytes: Double
+        let cpuWatts: Double?
+        let gpuWatts: Double?
+        let cpuPercent: Double?
+        let gpuPercent: Double?
+        let memoryBytes: Double?
         let receivedBytesPerSecond: Double?
         let sentBytesPerSecond: Double?
         let cpuTemperature: Double?
         let gpuTemperature: Double?
+        let batteryTemperature: Double?
     }
 
     let points: [Point]
@@ -40,13 +41,14 @@ struct ChartData: Sendable {
             }
             points.append(Point(
                 id: points.count, segment: segment, time: last.time,
-                cpuWatts: average(\.cpuWatts), gpuWatts: average { $0.gpuWatts ?? 0 },
-                cpuPercent: average(\.cpuPercent), gpuPercent: average(\.gpuPercent),
-                memoryBytes: average { Double($0.memoryBytes) },
+                cpuWatts: averageIfKnown(\.cpuWatts), gpuWatts: averageIfKnown(\.gpuWatts),
+                cpuPercent: averageIfKnown(\.cpuPercent), gpuPercent: averageIfKnown(\.gpuPercent),
+                memoryBytes: averageIfKnown { $0.memoryBytes.map { Double($0) } },
                 receivedBytesPerSecond: averageIfKnown(\.receivedBytesPerSecond),
                 sentBytesPerSecond: averageIfKnown(\.sentBytesPerSecond),
                 cpuTemperature: averageIfKnown(\.cpuTemperature),
-                gpuTemperature: averageIfKnown(\.gpuTemperature)))
+                gpuTemperature: averageIfKnown(\.gpuTemperature),
+                batteryTemperature: averageIfKnown(\.batteryTemperature)))
             bucket.removeAll(keepingCapacity: true)
         }
 

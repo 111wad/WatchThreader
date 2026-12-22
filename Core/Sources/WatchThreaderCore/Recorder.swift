@@ -25,7 +25,7 @@ public final class Recorder: @unchecked Sendable {
 
     /// Starts recording right away. The app does not have to be running yet.
     public init(
-        target: Target, interval: Double, store: SessionStore = SessionStore(),
+        target: Target, interval: Double, modules: Set<Module> = .all, store: SessionStore = SessionStore(),
         onTick: @escaping @Sendable (Tick) -> Void, onError: @escaping @Sendable (any Error) -> Void
     ) throws {
         self.store = store
@@ -33,7 +33,8 @@ public final class Recorder: @unchecked Sendable {
         self.onError = onError
         session = Session(id: UUID(), target: target, machine: .current, startedAt: .now, interval: interval)
         sampler = Sampler(
-            system: LiveSystem(), bundlePath: target.resolvedPath, coreCount: Machine.current.coreCount)
+            system: LiveSystem(modules: modules), bundlePath: target.resolvedPath,
+            coreCount: Machine.current.coreCount, modules: modules)
 
         try store.save(session)
         let samples = store.samplesFile(of: session.id)

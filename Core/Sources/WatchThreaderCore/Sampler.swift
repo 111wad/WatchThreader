@@ -33,6 +33,7 @@ public struct Sampler<System: SystemReading> {
     private let system: System
     private let bundlePrefix: String
     private let coreCount: Int
+    private let modules: Set<Module>
 
     private var start: Start?
     private var lastReading: UInt64 = 0
@@ -56,8 +57,9 @@ public struct Sampler<System: SystemReading> {
     /// - Parameters:
     ///   - bundlePath: Path of the .app with symbolic links resolved, as the kernel reports it.
     ///   - coreCount: Cores that make up 100% of the CPU.
-    public init(system: System, bundlePath: String, coreCount: Int) {
+    public init(system: System, bundlePath: String, coreCount: Int, modules: Set<Module> = .all) {
         self.system = system
+        self.modules = modules
         self.coreCount = coreCount
         bundlePrefix = bundlePath.hasSuffix("/") ? bundlePath : bundlePath + "/"
     }
@@ -77,26 +79,28 @@ public struct Sampler<System: SystemReading> {
         lastReading = now
 
         let used = readTotals(since: start)
-        let gpu = readGPU(isFirst: isFirst)
-        let network = readNetwork(previousMembers: previousMembers)
-        readTemperatures(at: now)
+        let gpu = modules.needsGPUTime ? readGPU(isFirst: isFirst) : (appSeconds: 0, appJoules: nil)
+        let network = modules.contains(.network) ? readNetwork(previousMembers: previousMembers) : nil
+        if modules.contains(.temperature) { readTemperatures(at: now) }
 
         let elapsed = Double(now - start.time) / 1e9
         guard seconds > 0, !members.isEmpty else { return Tick(elapsed: elapsed, sample: nil) }
 
+        func ifOn<Value>(_ module: Module, _ value: Value?) -> Value? { modules.contains(module) ? value : nil }
         return Tick(elapsed: elapsed, sample: Sample(
             time: elapsed,
             interval: seconds,
-            cpuPercent: Double(used.cpuNanoseconds) / 1e9 / seconds / Double(coreCount) * 100,
+            cpuPercent: ifOn(.cpu, Double(used.cpuNanoseconds) / 1e9 / seconds / Double(coreCount) * 100),
             // The driver can post slightly more than one interval's work at once.
-            gpuPercent: min(gpu.appSeconds / seconds * 100, 100),
-            memoryBytes: used.footprintBytes,
-            cpuWatts: Double(used.energyNanojoules) / 1e9 / seconds,
-            gpuWatts: gpu.appJoules.map { $0 / seconds },
+            gpuPercent: ifOn(.gpu, min(gpu.appSeconds / seconds * 100, 100)),
+            memoryBytes: ifOn(.memory, used.footprintBytes),
+            cpuWatts: ifOn(.power, Double(used.energyNanojoules) / 1e9 / seconds),
+            gpuWatts: ifOn(.power, gpu.appJoules.map { $0 / seconds }),
             networkReceivedBytes: network?.received,
             networkSentBytes: network?.sent,
             cpuTemperature: temperatures.cpu,
             gpuTemperature: temperatures.gpu,
+            batteryTemperature: temperatures.battery,
             diskReadBytes: used.diskReadBytes,
             diskWrittenBytes: used.diskWrittenBytes,
             idleWakeups: used.idleWakeups,
@@ -197,7 +201,7 @@ public struct Sampler<System: SystemReading> {
         }
         gpuTimes = current
 
-        let joules = system.gpuEnergyJoules()
+        let joules = modules.contains(.power) ? system.gpuEnergyJoules() : nil
         defer { gpuJoules = joules }
         guard let joules, let before = gpuJoules else { return (Double(app) / 1e9, nil) }
         // The kernel's own split by app gives the same result, but arrives up to a second late.

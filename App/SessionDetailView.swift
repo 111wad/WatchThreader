@@ -87,7 +87,8 @@ struct SessionDetailView: View {
             row("Upload", figures.sentBytesPerSecond, Format.rate, total: Format.data(figures.sentBytesPerSecond.total))
             row("CPU temperature*", figures.cpuTemperature, Format.temperature)
             row("GPU temperature*", figures.gpuTemperature, Format.temperature)
-            if figures.cpuTemperature.hasData || figures.gpuTemperature.hasData {
+            row("Battery temperature*", figures.batteryTemperature, Format.temperature)
+            if hasTemperatures {
                 Text("* Of the whole Mac, so other apps affect it too").font(.caption)
                     .foregroundStyle(Theme.secondaryText)
             }
@@ -96,6 +97,11 @@ struct SessionDetailView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel, in: .rect(cornerRadius: 10))
+    }
+
+    private var hasTemperatures: Bool {
+        let figures = session.summary
+        return [figures.cpuTemperature, figures.gpuTemperature, figures.batteryTemperature].contains(where: \.hasData)
     }
 
     @ViewBuilder private func row(
@@ -118,26 +124,34 @@ struct SessionDetailView: View {
         let usesGigabytes = figures.memoryBytes.peak >= 1_073_741_824
         let usesMegabytes = max(figures.receivedBytesPerSecond.peak, figures.sentBytesPerSecond.peak) >= 1_000_000
 
-        MetricChart(
-            title: "Power", style: .stacked, data: data, hovered: hovered, hoveredTime: $hoveredTime,
-            series: [
-                .init(name: "CPU", color: Theme.cpu, value: \.cpuWatts),
-                .init(name: "GPU", color: Theme.gpu, value: \.gpuWatts),
-            ],
-            axisUnit: " W", format: Format.watts)
-        MetricChart(
-            title: "CPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
-            series: [.init(name: "CPU", color: Theme.cpu, value: \.cpuPercent)],
-            axisUnit: "%", format: Format.percent)
-        MetricChart(
-            title: "GPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
-            series: [.init(name: "GPU", color: Theme.gpu, value: \.gpuPercent)],
-            axisUnit: "%", format: Format.percent)
-        MetricChart(
-            title: "Memory", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
-            series: [.init(name: "Memory", color: Theme.neutral, value: \.memoryBytes)],
-            axisUnit: usesGigabytes ? " GB" : " MB", axisScale: usesGigabytes ? 1_073_741_824 : 1_048_576,
-            format: { Format.memory($0) + " · " + Format.percent($0 / memory * 100) + " of this Mac" })
+        if figures.watts.hasData {
+            MetricChart(
+                title: "Power", style: .stacked, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+                series: [
+                    .init(name: "CPU", color: Theme.cpu, value: \.cpuWatts),
+                    .init(name: "GPU", color: Theme.gpu, value: \.gpuWatts),
+                ],
+                axisUnit: " W", format: Format.watts)
+        }
+        if figures.cpuPercent.hasData {
+            MetricChart(
+                title: "CPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+                series: [.init(name: "CPU", color: Theme.cpu, value: \.cpuPercent)],
+                axisUnit: "%", format: Format.percent)
+        }
+        if figures.gpuPercent.hasData {
+            MetricChart(
+                title: "GPU", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+                series: [.init(name: "GPU", color: Theme.gpu, value: \.gpuPercent)],
+                axisUnit: "%", format: Format.percent)
+        }
+        if figures.memoryBytes.hasData {
+            MetricChart(
+                title: "Memory", style: .line, data: data, hovered: hovered, hoveredTime: $hoveredTime,
+                series: [.init(name: "Memory", color: Theme.neutral, value: \.memoryBytes)],
+                axisUnit: usesGigabytes ? " GB" : " MB", axisScale: usesGigabytes ? 1_073_741_824 : 1_048_576,
+                format: { Format.memory($0) + " · " + Format.percent($0 / memory * 100) + " of this Mac" })
+        }
         if figures.receivedBytesPerSecond.hasData {
             MetricChart(
                 title: "Network", style: .stacked, data: data, hovered: hovered, hoveredTime: $hoveredTime,
@@ -148,14 +162,15 @@ struct SessionDetailView: View {
                 axisUnit: usesMegabytes ? " MB/s" : " KB/s", axisScale: usesMegabytes ? 1_000_000 : 1000,
                 format: Format.rate)
         }
-        if figures.cpuTemperature.hasData || figures.gpuTemperature.hasData {
+        if hasTemperatures {
+            let temperatures: [(metric: Summary.Metric, series: MetricChart.Series)] = [
+                (figures.cpuTemperature, .init(name: "CPU", color: Theme.cpu, value: \.cpuTemperature)),
+                (figures.gpuTemperature, .init(name: "GPU", color: Theme.gpu, value: \.gpuTemperature)),
+                (figures.batteryTemperature, .init(name: "Battery", color: Theme.neutral, value: \.batteryTemperature)),
+            ]
             MetricChart(
-                title: "Chip temperature, whole Mac", style: .separateLines, data: data, hovered: hovered,
-                hoveredTime: $hoveredTime,
-                series: [
-                    .init(name: "CPU", color: Theme.cpu, value: \.cpuTemperature),
-                    .init(name: "GPU", color: Theme.gpu, value: \.gpuTemperature),
-                ],
+                title: "Temperature, whole Mac", style: .separateLines, data: data, hovered: hovered,
+                hoveredTime: $hoveredTime, series: temperatures.filter(\.metric.hasData).map(\.series),
                 axisUnit: " °C", format: Format.temperature)
         }
 
@@ -245,6 +260,10 @@ private struct MetricChart: View {
                         }
                     }
                 }
+            }
+            if style != .separateLines, data.points.allSatisfy({ point in series.allSatisfy { ($0.value(point) ?? 0) == 0 } }) {
+                // Without another value there would be no scale, and the zeros would float in the middle.
+                RuleMark(y: .value("Scale", 1)).foregroundStyle(.clear)
             }
             if let hovered {
                 RuleMark(x: .value("Time", hovered.time))
