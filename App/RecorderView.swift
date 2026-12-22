@@ -1,0 +1,170 @@
+import SwiftUI
+import WatchThreaderCore
+
+/// The small main window: choose an app, start, watch the figures, stop.
+struct RecorderView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+    @State private var isPickingApp = false
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 14) {
+            appButton
+            LiveFigures(sample: model.latest)
+            statusLine
+            recordButton
+            HStack {
+                Picker("Sample every", selection: $model.interval) {
+                    ForEach(AppModel.intervals, id: \.self) { Text(Format.interval($0)).tag($0) }
+                }
+                .fixedSize()
+                .disabled(model.isRecording)
+                Spacer()
+                Button("History", systemImage: "clock.arrow.circlepath") { openWindow(id: WindowID.history) }
+            }
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(width: 340)
+        .background(Theme.background)
+        .containerBackground(Theme.background, for: .window)
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .foregroundStyle(Theme.text)
+        .tint(Theme.cpu)
+        .alert("Something went wrong", isPresented: $model.errorMessage.isPresent) {
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+
+    private var appButton: some View {
+        Button { isPickingApp = true } label: {
+            HStack(spacing: 10) {
+                if let target = model.target {
+                    AppIcon(path: target.path, size: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(target.name).font(.headline).lineLimit(1)
+                        Text(target.version.map { "Version \($0)" } ?? "Unknown version")
+                            .font(.caption).foregroundStyle(Theme.secondaryText).lineLimit(1)
+                    }
+                } else {
+                    Image(systemName: "app.dashed").font(.system(size: 26)).foregroundStyle(Theme.secondaryText)
+                        .frame(width: 32, height: 32)
+                    Text("Choose an app").font(.headline)
+                }
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down").foregroundStyle(Theme.secondaryText)
+            }
+            .padding(10)
+            .background(Theme.panel, in: .rect(cornerRadius: 10))
+            .contentShape(.rect(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isRecording)
+        .popover(isPresented: $isPickingApp, arrowEdge: .bottom) {
+            AppPicker { target in
+                model.target = target
+                isPickingApp = false
+            }
+        }
+    }
+
+    private var statusLine: some View {
+        HStack(spacing: 6) {
+            if model.isRecording {
+                Image(systemName: model.status == .measuring ? "record.circle" : "hourglass")
+                    .foregroundStyle(model.status == .measuring ? Theme.cpu : Theme.secondaryText)
+            }
+            Text(statusText).lineLimit(1)
+            Spacer()
+            if model.isRecording { Text(Format.duration(model.elapsed)).monospacedDigit() }
+        }
+        .font(.callout)
+        .foregroundStyle(Theme.secondaryText)
+    }
+
+    private var statusText: String {
+        switch model.status {
+        case .idle: model.target == nil ? "Pick the app you want to measure" : "Ready"
+        case .waiting: "Waiting for \(model.target?.name ?? "the app") to open"
+        case .measuring:
+            model.latest.map { $0.processCount == 1 ? "Recording 1 process" : "Recording \($0.processCount) processes" }
+                ?? "Recording"
+        }
+    }
+
+    @ViewBuilder private var recordButton: some View {
+        if model.isRecording {
+            Button("Stop") {
+                model.stop()
+                openWindow(id: WindowID.history)
+            }
+            .buttonStyle(ProminentButtonStyle(fill: Theme.stop, label: .white))
+        } else {
+            Button(model.target == nil || model.targetIsOpen ? "Start Recording" : "Open and Record") { model.start() }
+                .buttonStyle(ProminentButtonStyle(fill: Theme.cpu, label: .black))
+                .disabled(model.target == nil)
+        }
+    }
+}
+
+private struct LiveFigures: View {
+    let sample: Sample?
+
+    var body: some View {
+        Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+            GridRow {
+                tile("Power", sample.map { Format.watts($0.watts) }, detail: sample.map(powerDetail))
+                tile("Memory", sample.map { Format.memory(Double($0.memoryBytes)) }, detail: sample.map(memoryDetail))
+            }
+            GridRow {
+                tile("CPU", sample.map { Format.percent($0.cpuPercent) }, detail: "100% = one core", color: Theme.cpu)
+                tile("GPU", sample.map { Format.percent($0.gpuPercent) }, detail: "100% = whole GPU", color: Theme.gpu)
+            }
+        }
+    }
+
+    private func powerDetail(_ sample: Sample) -> String {
+        guard let gpu = sample.gpuWatts else { return "CPU only" }
+        return "CPU \(Format.watts(sample.cpuWatts)) · GPU \(Format.watts(gpu))"
+    }
+
+    private func memoryDetail(_ sample: Sample) -> String {
+        Format.percent(Double(sample.memoryBytes) / Double(Machine.current.memoryBytes) * 100) + " of this Mac"
+    }
+
+    private func tile(_ title: String, _ value: String?, detail: String?, color: Color? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 5) {
+                if let color { Circle().fill(color).frame(width: 8, height: 8) }
+                Text(title).font(.caption).foregroundStyle(Theme.secondaryText)
+            }
+            Text(value ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
+            Text(detail ?? " ").font(.caption2).foregroundStyle(Theme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Theme.panel, in: .rect(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct AppIcon: View {
+    let path: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+            .resizable()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+extension Binding where Value == String? {
+    /// True while there is a message. Setting it to false clears the message.
+    fileprivate var isPresent: Binding<Bool> {
+        Binding<Bool>(get: { wrappedValue != nil }, set: { if !$0 { wrappedValue = nil } })
+    }
+}
