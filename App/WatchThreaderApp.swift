@@ -8,7 +8,6 @@ struct WatchThreaderApp: App {
         Window("WatchThreader", id: WindowID.recorder) {
             RecorderView()
                 .environment(delegate.model)
-                .preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -17,7 +16,6 @@ struct WatchThreaderApp: App {
         Window("History", id: WindowID.history) {
             HistoryView()
                 .environment(delegate.model)
-                .preferredColorScheme(.dark)
         }
         .defaultSize(width: 900, height: 720)
         .defaultLaunchBehavior(.suppressed)
@@ -27,7 +25,6 @@ struct WatchThreaderApp: App {
         Window("Settings", id: WindowID.settings) {
             SettingsView()
                 .environment(delegate.model)
-                .preferredColorScheme(.dark)
         }
         .windowResizability(.contentSize)
         .defaultPosition(.center)
@@ -72,7 +69,16 @@ enum WindowID {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
 
-    func applicationWillFinishLaunching(_ notification: Notification) { model.settings.applyHome() }
+    func applicationWillFinishLaunching(_ notification: Notification) { model.settings.applyAtLaunch() }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model.updater.checkIfDue(model.settings.updates, isLaunch: true)
+    }
+
+    /// The app can stay open for weeks, so launching it is not enough for the weekly and monthly checks.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        if !model.isRecording { model.updater.checkIfDue(model.settings.updates, isLaunch: false) }
+    }
 
     /// It waits in the Dock or in the menu bar, which bring the window back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

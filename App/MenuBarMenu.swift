@@ -20,6 +20,9 @@ struct MenuBarMenu: View {
             Button("Choose an App…") { show(WindowID.recorder) }
         }
         Divider()
+        if let release = model.updater.release {
+            Button("Update to \(release.version)…") { show(WindowID.recorder) }
+        }
         Button("Show WatchThreader") { show(WindowID.recorder) }
         Button("History") { show(WindowID.history) }
         Button("Settings…") { show(WindowID.settings) }

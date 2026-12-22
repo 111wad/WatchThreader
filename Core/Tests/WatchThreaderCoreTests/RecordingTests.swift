@@ -119,10 +119,4 @@ private func sample(time: Double, interval: Double = 1, cpu: Double = 0, watts: 
         try store.delete(session.id)
         #expect(store.sessions().isEmpty)
     }
-
-    private func run(_ path: String, _ arguments: String...) throws {
-        let process = try Process.run(URL(filePath: path), arguments: arguments)
-        process.waitUntilExit()
-        try #require(process.terminationStatus == 0)
-    }
 }

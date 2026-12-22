@@ -24,6 +24,7 @@ final class AppModel {
     private(set) var sessions: [Session] = []
 
     let settings = AppSettings()
+    let updater = Updater()
     @ObservationIgnored let store = SessionStore()
     @ObservationIgnored private var recorder: Recorder?
     @ObservationIgnored private var activity: (any NSObjectProtocol)?

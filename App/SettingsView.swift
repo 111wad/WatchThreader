@@ -2,21 +2,121 @@ import SwiftUI
 import WatchThreaderCore
 
 struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Text("General") }
+            ModuleSettings().tabItem { Text("Modules") }
+        }
+        .padding(.top, 8)
+        .frame(width: 490)
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(Theme.text)
+        .background(Theme.background)
+        .containerBackground(Theme.background, for: .window)
+        .toolbarBackground(Theme.background, for: .windowToolbar)
+        .tint(Theme.stop)
+    }
+}
+
+private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var settings = model.settings
-        Form {
+        SettingsForm {
             Section {
                 Picker("Keep WatchThreader in", selection: $settings.home) {
                     Text("Dock").tag(AppSettings.Home.dock)
                     Text("Menu bar").tag(AppSettings.Home.menuBar)
                 }
-                .pickerStyle(.segmented)
             } footer: {
-                Text("It stays there when you close its windows, and a recording goes on.")
-                    .font(.caption).foregroundStyle(Theme.secondaryText)
+                Footnote("It stays there when you close its windows, and a recording goes on.")
             }
+            Section {
+                Picker("Appearance", selection: $settings.appearance) {
+                    Text("Dark").tag(AppSettings.Appearance.dark)
+                    Text("Light").tag(AppSettings.Appearance.light)
+                    Text("Automatic").tag(AppSettings.Appearance.automatic)
+                }
+                LabeledContent("Icon") { IconPicker(selection: $settings.icon) }
+            }
+            Section {
+                Picker("Check for updates", selection: $settings.updates) {
+                    Text("Yes").tag(UpdateFrequency.everyLaunch)
+                    Text("Weekly").tag(UpdateFrequency.weekly)
+                    Text("Monthly").tag(UpdateFrequency.monthly)
+                    Text("No").tag(UpdateFrequency.never)
+                }
+                UpdateRow()
+            } footer: {
+                Footnote("Yes checks every time WatchThreader opens. Checking only asks GitHub for the latest release.")
+            }
+        }
+    }
+}
+
+private struct IconPicker: View {
+    @Binding var selection: AppSettings.Icon
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(AppSettings.Icon.allCases, id: \.self) { icon in
+                Button { selection = icon } label: {
+                    Image(icon.image).resizable().interpolation(.high).frame(width: 56, height: 56)
+                        .padding(3)
+                        .background {
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(Theme.gpu, lineWidth: 2)
+                                .opacity(icon == selection ? 1 : 0)
+                        }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(icon.name)
+                .accessibilityLabel(icon.name)
+                .accessibilityAddTraits(icon == selection ? .isSelected : [])
+            }
+        }
+    }
+}
+
+private struct UpdateRow: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let updater = model.updater
+        LabeledContent {
+            if updater.isBusy {
+                ProgressView().controlSize(.small)
+            } else if updater.release != nil {
+                Button("Update") { Task { await updater.install() } }.disabled(model.isRecording)
+            } else {
+                Button("Check Now") { Task { await updater.check() } }
+            }
+        } label: {
+            Text("Version \(Updater.installedVersion)")
+            Text(status(updater))
+        }
+    }
+
+    private func status(_ updater: Updater) -> String {
+        switch updater.state {
+        case .idle: updater.lastCheck.map { "Last checked " + Format.date($0) } ?? "Not checked yet"
+        case .checking: "Checking…"
+        case .upToDate: "This is the latest version"
+        case .available(let release): "Version \(release.version) is available"
+        case .installing(let release): "Installing version \(release.version)…"
+        case .failed(let message, _): message
+        }
+    }
+}
+
+private struct ModuleSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let settings = model.settings
+        SettingsForm {
             Section {
                 ForEach(Module.allCases, id: \.self) { module in
                     Toggle(isOn: Binding(
@@ -31,25 +131,45 @@ struct SettingsView: View {
                     }
                     .disabled(model.isRecording || !settings.canTurnOff(module))
                 }
-            } header: {
-                Text("Modules")
             } footer: {
-                Text(
+                Footnote(
                     model.isRecording
                         ? "Stop the recording to change the modules."
                         : "A module that is off is not recorded. Earlier recordings keep their data.")
-                    .font(.caption).foregroundStyle(Theme.secondaryText)
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .scrollDisabled(true)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 420)
-        .background(Theme.background)
-        .containerBackground(Theme.background, for: .window)
-        .toolbarBackground(Theme.background, for: .windowToolbar)
-        .tint(Theme.stop)
+    }
+}
+
+private struct SettingsForm<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Form { content }
+            .formStyle(.grouped)
+            .pickerStyle(.segmented)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct Footnote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View { Text(text).font(.caption).foregroundStyle(Theme.secondaryText) }
+}
+
+extension AppSettings.Icon {
+    fileprivate var name: String {
+        switch self {
+        case .camo: "Camo"
+        case .digitalCamo: "Digital camo"
+        case .arctic: "Arctic"
+        case .digitalArctic: "Digital arctic"
+        }
     }
 }
 

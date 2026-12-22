@@ -17,7 +17,7 @@ Activity Monitor shows every process at this moment. WatchThreader follows one a
 - **The whole app.** Helpers, browser tabs and command-line tools count, even those that last a few milliseconds.
 - **Results that stay.** Every recording is saved with its charts, and can be exported as CSV.
 - **Light.** With its window closed it uses about 0.1% of the CPU, or less if you turn modules off.
-- **Private.** No account, no administrator password, and nothing leaves your Mac.
+- **Private.** No account and no administrator password, and your recordings never leave your Mac. The only thing it connects to is GitHub, to look for updates, and you can turn that off.
 
 ## Install
 
@@ -41,7 +41,12 @@ The app is not notarized by Apple, so macOS blocks it the first time. Open it on
 
 Open them with the gear button or ⌘, (comma).
 
+<p align="center"><img src="docs/settings.png" width="490" alt="The settings window: where to keep WatchThreader, appearance, icon and updates"></p>
+
 - **Keep WatchThreader in** the Dock or the menu bar. It waits there while its windows are closed. From the menu bar item you can start and stop a recording and open every window.
+- **Appearance**: dark, light, or automatic to follow the Mac.
+- **Icon**: camo, digital camo, arctic or digital arctic. It also changes in Finder and in the Dock.
+- **Check for updates**: **Yes** checks every time WatchThreader opens, or choose weekly, monthly or no. When there is a new version, a button in the main window installs it and opens WatchThreader again. Nothing is downloaded before you press it.
 - **Modules** turns each group of figures on or off: power, memory, CPU, GPU, network and temperature. What is off is not recorded, which also makes WatchThreader lighter.
 
 ## What it measures
@@ -115,8 +120,9 @@ Samples are written every 15 seconds. If WatchThreader is killed, the recording 
 
 ## Layout
 
-- `Core/`: the measurement engine, a Swift package with no interface code
+- `Core/`: the measurement engine and the updater, a Swift package with no interface code
 - `App/`: the SwiftUI app
+- `design/icons/`: the original art of the icons
 
 ## License
 

@@ -10,6 +10,7 @@ struct RecorderView: View {
     var body: some View {
         @Bindable var model = model
         VStack(spacing: 14) {
+            if let release = model.updater.release { UpdateBanner(release: release) }
             appButton
             LiveFigures()
             StatusLine()
@@ -81,7 +82,7 @@ struct RecorderView: View {
             .buttonStyle(ProminentButtonStyle(fill: Theme.stop, label: .white))
         } else {
             Button(model.target == nil || model.targetIsOpen ? "Start Recording" : "Open and Record") { model.start() }
-                .buttonStyle(ProminentButtonStyle(fill: Theme.cpu, label: .black))
+                .buttonStyle(ProminentButtonStyle(fill: Theme.cpu, label: Theme.onCPU))
                 .disabled(model.target == nil)
         }
     }
@@ -91,7 +92,6 @@ struct RecorderView: View {
 private struct TitleBar: View {
     @Environment(\.appearsActive) private var appearsActive
 
-    private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     private static let widthOfWindowButtons = 84.0
 
     var body: some View {
@@ -99,7 +99,7 @@ private struct TitleBar: View {
             let height = geometry.safeAreaInsets.top
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("WatchThreader").font(.headline)
-                Text("v" + Self.version).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.secondaryText)
+                Text("v" + Updater.installedVersion).font(.system(size: 11, weight: .light)).foregroundStyle(Theme.secondaryText)
             }
             .opacity(appearsActive ? 0.85 : 0.45)
             .padding(.leading, Self.widthOfWindowButtons)
@@ -107,6 +107,37 @@ private struct TitleBar: View {
             .offset(y: -height)
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// Offers the new version. Nothing is downloaded until the user presses the button.
+private struct UpdateBanner: View {
+    @Environment(AppModel.self) private var model
+    let release: Release
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Version \(release.version) is available").font(.callout.weight(.semibold))
+                if case .failed(let message, _) = model.updater.state {
+                    Text(message).font(.caption).foregroundStyle(Theme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Link("What's new", destination: release.page).font(.caption)
+            }
+            Spacer()
+            if model.updater.isBusy {
+                ProgressView().controlSize(.small)
+            } else {
+                Button("Update") { Task { await model.updater.install() } }
+                    // It restarts WatchThreader, which would end the recording.
+                    .disabled(model.isRecording)
+                    .help(model.isRecording ? "Stop the recording to update" : "Installs it and opens WatchThreader again")
+            }
+        }
+        .padding(10)
+        .background(Theme.panel, in: .rect(cornerRadius: 10))
+        .tint(Theme.gpu)
     }
 }
 
